@@ -86,7 +86,7 @@ describe("bookmarkUtils", () => {
       { length: 1_001 },
       (_, index) => `<DT><A HREF="https://example.com/${index}">Link ${index}</A>`
     ).join("");
-    expect(parseNetscapeBookmarks(`<DL>${html}</DL>`)).toHaveLength(1_000);
+    expect(() => parseNetscapeBookmarks(`<DL>${html}</DL>`)).toThrow("at most 1,000");
   });
 
   it("exports collections and uncategorized links as browser-compatible HTML", () => {
@@ -94,20 +94,20 @@ describe("bookmarkUtils", () => {
       {
         url: "https://example.com/read?one=1&two=2",
         title: "A <Guide>",
-        collectionName: "Research",
+        collectionId: 1,
         createdAt: new Date("2026-01-02T00:00:00.000Z"),
       },
       {
         url: "https://example.org/loose",
         title: null,
-        collectionName: null,
+        collectionId: null,
         createdAt: new Date("2026-01-03T00:00:00.000Z"),
       },
-    ]);
+    ], [{id:1,name:"Research",parentId:null}]);
 
     expect(exported).toContain("<!DOCTYPE NETSCAPE-Bookmark-file-1>");
     expect(exported).toContain("<H3>Research</H3>");
-    expect(exported).toContain("<H3>Uncategorized</H3>");
+    expect(parseNetscapeBookmarks(exported).find(b=>b.url.endsWith("/loose"))?.collectionPath).toEqual([]);
     expect(exported).toContain('HREF="https://example.com/read?one=1&amp;two=2"');
     expect(exported).toContain("A &lt;Guide&gt;");
     expect(exported).toContain(">example.org<");

@@ -1,3 +1,4 @@
+import { browserBookmarkLimits } from "../../shared/browserBookmarks.js";
 import { TOPIC_RULES } from "../../shared/topicRules.js";
 export { TOPIC_RULES } from "../../shared/topicRules.js";
 import * as cheerio from "cheerio";
@@ -24,8 +25,6 @@ type NetscapeNode = {
   type?: string;
 };
 
-const MAX_IMPORT_HTML_BYTES = 2_000_000;
-const MAX_IMPORTED_BOOKMARKS = 1_000;
 const MAX_COLLECTION_DEPTH = 20;
 
 export function normalizeBookmarkUrl(rawValue: string): NormalizedBookmarkUrl {
@@ -122,13 +121,11 @@ function walkNetscapeNodes(
   parsedBookmarks: ParsedBookmark[],
   depth = 0
 ) {
-  if (
-    depth > MAX_COLLECTION_DEPTH ||
-    parsedBookmarks.length >= MAX_IMPORTED_BOOKMARKS
-  )
-    return;
+  if (collectionPath.length > browserBookmarkLimits.depth)
+    throw new Error("Bookmark folders are nested too deeply.");
+  if (depth > MAX_COLLECTION_DEPTH * 4)
+    throw new Error("Bookmark HTML is nested too deeply.");
   for (let index = 0; index < nodes.length; index += 1) {
-    if (parsedBookmarks.length >= MAX_IMPORTED_BOOKMARKS) return;
     const node = nodes[index];
     if (tagName(node) === "dt") {
       const anchor = (node.children ?? []).find(
@@ -190,14 +187,18 @@ function walkNetscapeNodes(
   }
 }
 
-export function parseNetscapeBookmarks(html: string): ParsedBookmark[] {
+export function inspectNetscapeBookmarks(html: string) {
   if (!html.trim()) throw new Error("The bookmark file is empty");
-  if (html.length > MAX_IMPORT_HTML_BYTES)
+  if (new TextEncoder().encode(html).length > browserBookmarkLimits.bytes)
     throw new Error("Bookmark import file is too large");
   const $ = cheerio.load(html);
+  if ($("a[href]").length > browserBookmarkLimits.links) throw new Error("Bookmark HTML can contain at most 1,000 links.");
   const root = $.root().get(0);
-  if (!root) return [];
+  if (!root) return { records: [] as ParsedBookmark[], total: 0 };
   const parsedBookmarks: ParsedBookmark[] = [];
   walkNetscapeNodes(root.children ?? [], [], parsedBookmarks);
-  return parsedBookmarks;
+  return {records:parsedBookmarks,total:$("a[href]").length};
+}
+export function parseNetscapeBookmarks(html: string): ParsedBookmark[] {
+  return inspectNetscapeBookmarks(html).records;
 }

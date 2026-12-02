@@ -1,3 +1,5 @@
+import { backupDestinationChanged, backupKey, guestBackupDestination, makeLibraryBackup, parseLibraryBackup, planLibraryMerge } from "@shared/libraryBackup";
+import { browserBookmarkLimits, countBrowserImport, exportNetscapeBookmarks } from "@shared/browserBookmarks";
 /**
  * Fihrist guest library. This adapter runs entirely in the browser.
  * It never sends bookmarks, imported files, notes or tags to the server.
@@ -42,6 +44,8 @@ type BookmarkTag = {
   source: "automatic" | "manual" | "ai";
 };
 type GuestBookmark = {
+  checksDisabled?: boolean;
+  healthNote?: string | null;
   readingStatus?: "unread" | "reading" | "read" | "archived";
   starred?: boolean;
   pinned?: boolean;
@@ -314,37 +318,12 @@ function getHealthCounts(state: State) {
   for (const item of state.bookmarks) counts[item.healthStatus] += 1;
   return counts;
 }
-function htmlEscape(input: string) {
-  return input.replace(
-    /[&<>"']/g,
-    x =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        x
-      ]!
-  );
-}
-function exportHtml(state: State) {
-  const groups = new Map<string, GuestBookmark[]>();
-  for (const b of state.bookmarks) {
-    const name =
-      state.collections.find(c => c.id === b.collectionId)?.name ?? "";
-    groups.set(name, [...(groups.get(name) ?? []), b]);
-  }
-  let html =
-    '<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Fihrist Guest Bookmarks</TITLE>\n<H1>Fihrist Guest Bookmarks</H1>\n<DL><p>\n';
-  for (const [name, group] of Array.from(groups.entries())) {
-    if (name) html += `<DT><H3>${htmlEscape(name)}</H3>\n<DL><p>\n`;
-    for (const b of group)
-      html += `<DT><A HREF="${htmlEscape(b.url)}" ADD_DATE="${Math.floor(new Date(b.createdAt).getTime() / 1000)}">${htmlEscape(b.title || b.url)}</A>\n`;
-    if (name) html += "</DL><p>\n";
-  }
-  return html + "</DL><p>\n";
-}
 function parseImport(html: string) {
-  if (html.length > 2_000_000)
+  if (new TextEncoder().encode(html).length > browserBookmarkLimits.bytes)
     throw new Error("Bookmark file must be under 2MB.");
   const dom = new DOMParser().parseFromString(html, "text/html");
-  const anchors = Array.from(dom.querySelectorAll("a[href]")).slice(0, 1000);
+  const anchors = Array.from(dom.querySelectorAll("a[href]"));
+  if (anchors.length > browserBookmarkLimits.links) throw new Error("Bookmark HTML can contain at most 1,000 links.");
   const entries: { url: string; title: string | null; folders: string[] }[] =
     [];
   for (const anchor of anchors) {
@@ -368,16 +347,18 @@ function parseImport(html: string) {
         }
         el = el.parentElement;
       }
+      if (parents.length > browserBookmarkLimits.depth) throw new RangeError("Bookmark folders are nested too deeply.");
       entries.push({
         url: u.url,
         title: anchor.textContent?.trim().slice(0, 512) || null,
         folders: parents,
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof RangeError) throw error;
       /* invalid bookmark schemes are ignored */
     }
   }
-  return entries;
+  return {records:entries,total:anchors.length};
 }
 function addTag(
   state: State,
@@ -763,13 +744,64 @@ export async function guestOperation(
       b.updatedAt = new Date();
       return hydrate(s, b);
     });
+  if (path === "backup.export") {
+    const s = await readState();
+    return makeLibraryBackup(s.collections, s.bookmarks, s.savedSearches ?? [], s.tags);
+  }
+  if (path === "backup.preview" || path === "backup.restore") {
+    const backup = parseLibraryBackup(String(input.raw ?? ""));
+    const plan = (s: State) => planLibraryMerge(backup, s.bookmarks, (s.savedSearches ?? []).map(r => r.name), s.tags);
+    if (path === "backup.preview") return {
+      ...plan(await readState()).counts,
+      destination: guestBackupDestination,
+    };
+    if (input.destination !== guestBackupDestination) throw new Error(backupDestinationChanged);
+    return writeState(s => {
+      const merge = plan(s);
+      const ids = new Map<string, number | null>([[backupKey([]), null]]);
+      const now = new Date();
+      for (const folder of [...backup.folders].sort((a,b) => a.length - b.length)) {
+        const parent = ids.get(backupKey(folder.slice(0,-1))) ?? null;
+        const name = folder.at(-1)!;
+        let c = s.collections.find(c => (c.parentId ?? null) === parent && c.name.toLowerCase() === name.toLowerCase());
+        if (!c) {
+          c = {id:++s.lastId, userId:1, name, parentId:parent, createdAt:now, updatedAt:now};
+          s.collections.push(c);
+        }
+        ids.set(backupKey(folder), c.id);
+      }
+      for (const b of merge.bookmarks) {
+        const record = buildBookmark(b.url, ++s.lastId, ids.get(backupKey(b.folder)) ?? null);
+        Object.assign(record, {
+          title:b.title, notes:b.notes, readingStatus:b.readingStatus, starred:b.starred,
+          pinned:b.pinned, createdAt:new Date(b.createdAt), checksDisabled:b.checksDisabled, healthNote:b.healthNote,
+        });
+        for (const name of new Set(b.tags)) {
+          const normalizedName = name.toLowerCase();
+          let tag = s.tags.find(t => t.normalizedName === normalizedName);
+          if (!tag) { tag = {id:++s.lastId, name, normalizedName}; s.tags.push(tag); }
+          if (!record.tags.some(t => t.id === tag.id)) record.tags.push({id:tag.id,name:tag.name,source:"manual"});
+        }
+        s.bookmarks.push(record);
+      }
+      for (const search of merge.searches) (s.savedSearches ??= []).push({
+        id: crypto.randomUUID(), name: search.name, payload: { ...search.filters,
+          collectionId: ids.get(backupKey(search.folder)) ?? 0, topicTagId:search.topicId ?? 0 },
+      });
+      return merge.counts;
+    });
+  }
   if (path === "bookmarks.exportNetscape")
     return {
       fileName: "fihrist-guest-bookmarks.html",
-      html: exportHtml(await readState()),
+      html: await readState().then(state => exportNetscapeBookmarks(state.bookmarks, state.collections)),
     };
+  if (path === "bookmarks.previewNetscape") {
+    const {records,total} = parseImport(String(input.html ?? ""));
+    return countBrowserImport(records,(await readState()).bookmarks,total);
+  }
   if (path === "bookmarks.importNetscape") {
-    const parsed = parseImport(String(input.html ?? ""));
+    const {records:parsed} = parseImport(String(input.html ?? ""));
     if (!parsed.length)
       throw new Error("No valid HTTP or HTTPS bookmarks found.");
     return writeState(s => {

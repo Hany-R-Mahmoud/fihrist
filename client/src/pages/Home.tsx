@@ -1,3 +1,5 @@
+import { backupDestinationChanged, backupLimits } from "@shared/libraryBackup";
+import { browserBookmarkLimits } from "@shared/browserBookmarks";
 import { askText, confirmAction } from "@/components/LibraryDialogs";
 import DashboardLayout, {
   type FihristView,
@@ -184,6 +186,12 @@ export default function Home() {
     filter: HealthFilter;
     nonce: number;
   } | null>(null);
+  const [filePreview, setFilePreview] = useState<{
+    kind:"html" | "json"; raw:string; added:number; duplicates:number; invalid?:number;
+    searches?:number; unresolved?:number; skippedSearches?:number; destination?:string;
+  } | null>(null);
+  const [readingFile, setReadingFile] = useState(false);
+  const backupFileInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const bookmarkFilters = useMemo(
@@ -486,9 +494,30 @@ export default function Home() {
         description: error.message,
       }),
   });
+  const previewHTML = trpc.bookmarks.previewNetscape.useMutation();
+  const previewBackup = trpc.backup.preview.useMutation();
+  const downloadBackup = trpc.backup.export.useQuery(undefined,{enabled:false,retry:false});
+  const restoreBackup = trpc.backup.restore.useMutation({
+    onSuccess: result => {
+      setFilePreview(null);
+      setImportOpen(false);
+      void refreshWorkspace();
+      void utils.savedSearches.list.invalidate();
+      toast.success(locale === "ar" ? `اترجع ${result.added} رابط و${result.searches} بحث محفوظ` : `Restored ${result.added} links and ${result.searches} saved searches`);
+    },
+    onError: error => {
+      if (error.message === backupDestinationChanged) {
+        setFilePreview(null);
+        toast.error(t("backup.modeChanged"));
+        return;
+      }
+      toast.error(locale === "ar" ? "الاسترجاع ما تمش. جرّب تاني." : "Restore could not be completed. Try again.");
+    },
+  });
   const importBookmarks = trpc.bookmarks.importNetscape.useMutation({
     onSuccess: result => {
       setImportOpen(false);
+      setFilePreview(null);
       setSelectedCollectionId(null);
       setActiveView("collections");
       toast.success(t("toast.imported", { count: result.importedCount }), {
@@ -762,22 +791,43 @@ export default function Home() {
     });
   };
 
-  const onImportFile = (file: File | undefined) => {
-    if (!file) return;
-    if (file.size > 2_000_000) {
-      toast.error(t("toast.fileTooLarge"), {
-        description: t("toast.fileTooLargeBody"),
-      });
+  const onImportFile = async (file: File | undefined, kind: "html" | "json") => {
+    if (!file || readingFile) return;
+    if (cloudMode && guest !== isGuestMode()) { toast.error(t("backup.modeChanged")); return; }
+    setFilePreview(null);
+    const limit = kind === "html" ? browserBookmarkLimits.bytes : backupLimits.bytes;
+    if (file.size > limit) {
+      toast.error(t("toast.fileTooLarge"), {description: kind==="html" ? t("dialog.importSize") : t("backup.limit")});
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string")
-        importBookmarks.mutate({ html: reader.result });
-    };
-    reader.onerror = () => toast.error(t("toast.fileReadFailed"));
-    reader.readAsText(file);
+    setReadingFile(true);
+    try {
+      const raw = await file.text();
+      if (cloudMode && guest !== isGuestMode()) { toast.error(t("backup.modeChanged")); return; }
+      const result = kind === "html" ? await previewHTML.mutateAsync({html:raw}) : await previewBackup.mutateAsync({raw});
+      setFilePreview({kind,raw,...result});
+    } catch (error) {
+      toast.error(t("backup.invalid"), { description:kind==="html" && error instanceof Error ? error.message : undefined });
+    } finally {
+      setReadingFile(false);
+    }
   };
+  const onExportBackup = async () => {
+    if (cloudMode && guest !== isGuestMode()) { toast.error(t("backup.modeChanged")); return; }
+    const result = await downloadBackup.refetch();
+    if (!result.data || result.isError) {toast.error(t("backup.exportError")); return;}
+    if (cloudMode && guest !== isGuestMode()) { toast.error(t("backup.modeChanged")); return; }
+    const {raw, skippedFolderSearches} = result.data;
+    const url = URL.createObjectURL(new Blob([raw],{type:"application/json"}));
+    const link = document.createElement("a");
+    link.href=url; link.download="fihrist-library-v1.json";
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (skippedFolderSearches > 0) {
+      toast.warning(t("backup.skippedFolderSearches", {count: skippedFolderSearches}));
+    }
+  };
+  const importBusy = readingFile || importBookmarks.isPending || restoreBackup.isPending;
 
   const onExportBookmarks = async () => {
     const result = await exportQuery.refetch();
@@ -1910,7 +1960,11 @@ export default function Home() {
             </DialogContent>
           </Dialog>
 
-          <Dialog open={importOpen} onOpenChange={setImportOpen}>
+          <Dialog open={importOpen} onOpenChange={open => {
+            if (importBusy && !open) return;
+            if (!open) setFilePreview(null);
+            setImportOpen(open);
+          }}>
             <DialogContent className="fihrist-panel rounded-2xl sm:max-w-lg">
               <DialogHeader>
                 <p className="fihrist-muted text-xs font-semibold uppercase tracking-[0.16em]">
@@ -1926,7 +1980,7 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={importBookmarks.isPending}
+                disabled={importBusy}
                 className="fihrist-empty mt-4 flex min-h-40 w-full flex-col items-center justify-center rounded-2xl border border-dashed px-5 text-center transition-colors hover:bg-accent disabled:opacity-60"
               >
                 {importBookmarks.isPending ? (
@@ -1946,8 +2000,31 @@ export default function Home() {
                 type="file"
                 accept=".html,text/html"
                 className="sr-only"
-                onChange={event => onImportFile(event.target.files?.[0])}
+                onChange={event => { const file=event.target.files?.[0]; event.target.value=""; void onImportFile(file,"html"); }}
               />
+              <section className="space-y-2 border-t pt-3" aria-label={t("backup.title")}>
+                <p className="font-medium">{t("backup.title")}</p>
+                <p className="fihrist-muted text-sm">{t("backup.description")}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" disabled={importBusy || downloadBackup.isFetching} onClick={() => void onExportBackup()}>{t("backup.download")}</Button>
+                  <Button variant="outline" disabled={importBusy} onClick={() => backupFileInputRef.current?.click()}>{t("backup.choose")}</Button>
+                </div>
+                <input ref={backupFileInputRef} type="file" accept=".json,application/json" className="sr-only"
+                  onChange={event => { const file=event.target.files?.[0]; event.target.value=""; void onImportFile(file,"json"); }} />
+              </section>
+              {filePreview ? (
+                <section className="space-y-2" aria-label={t("backup.previewTitle")}>
+                  <p role="status">{t("backup.previewLinks",{added:filePreview.added,duplicates:filePreview.duplicates,invalid:filePreview.invalid ?? 0})}</p>
+                  {filePreview.kind === "json" ? <p>{t("backup.previewSearches",{added:filePreview.searches ?? 0,unresolved:filePreview.unresolved ?? 0,skipped:filePreview.skippedSearches ?? 0})}</p> : <p className="text-sm fihrist-muted">{t("backup.htmlEstimate")}</p>}
+                  <Button disabled={importBusy || (filePreview.kind==="html" && filePreview.added===0)} onClick={()=>{
+                    if (cloudMode && guest !== isGuestMode()) { toast.error(t("backup.modeChanged")); setFilePreview(null); return; }
+                    if (filePreview.kind === "html") importBookmarks.mutate({html:filePreview.raw});
+                    else if (filePreview.destination) restoreBackup.mutate({
+                      raw:filePreview.raw, destination:filePreview.destination,
+                    });
+                  }}>{t("backup.confirm")}</Button>
+                </section>
+              ) : null}
             </DialogContent>
           </Dialog>
 

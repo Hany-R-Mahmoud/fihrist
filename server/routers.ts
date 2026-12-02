@@ -1,3 +1,6 @@
+import { countBrowserImport } from "../shared/browserBookmarks.js";
+import { backupDestinationChanged, backupLimits } from "../shared/libraryBackup.js";
+import { exportLibraryBackup, processLibraryBackup } from "./services/libraryBackup.js";
 import { TRPCError } from "@trpc/server";
 import { libraryLife, generateHabitsDigest } from "./services/libraryLife.js";
 import {
@@ -20,6 +23,7 @@ import { systemRouter } from "./_core/systemRouter.js";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc.js";
 import {
   normalizeBookmarkUrl,
+  inspectNetscapeBookmarks,
   parseNetscapeBookmarks,
 } from "./services/bookmarkUtils.js";
 import { exportNetscapeBookmarks } from "./services/bookmarkExport.js";
@@ -130,6 +134,22 @@ export const appRouter = router({
         z.object({ ids: z.array(z.number().int().positive()).min(2).max(100) })
       )
       .mutation(({ ctx, input }) => mergeDuplicates(ctx.user.id, input.ids)),
+  }),
+  backup: router({
+    export: protectedProcedure.query(({ctx}) => exportLibraryBackup(ctx.user.id)),
+    preview: protectedProcedure.input(z.object({raw:z.string().max(backupLimits.bytes)}))
+      .mutation(async ({ctx,input}) => ({
+        ...await processLibraryBackup(ctx.user.id,input.raw,false),
+        destination: String(ctx.user.id),
+      })),
+    restore: protectedProcedure.input(z.object({
+      raw:z.string().max(backupLimits.bytes),
+      destination:z.string().min(1).max(64),
+    })).mutation(({ctx,input}) => {
+      if (input.destination !== String(ctx.user.id))
+        throw new TRPCError({code:"CONFLICT", message:backupDestinationChanged});
+      return processLibraryBackup(ctx.user.id,input.raw,true);
+    }),
   }),
   savedSearches: router({
     list: protectedProcedure.query(({ ctx }) =>
@@ -307,7 +327,7 @@ export const appRouter = router({
       }
       return {
         fileName: "fihrist-bookmarks.html",
-        html: exportNetscapeBookmarks(bookmarks),
+        html: exportNetscapeBookmarks(bookmarks, await db.listCollections(ctx.user.id)),
       };
     }),
     search: protectedProcedure
@@ -378,6 +398,11 @@ export const appRouter = router({
           collectionId: input.collectionId ?? null,
           ...normalized,
         });
+      }),
+    previewNetscape: protectedProcedure.input(z.object({html:z.string().max(2_000_000)}))
+      .mutation(async ({ctx,input}) => {
+        const {records,total} = inspectNetscapeBookmarks(input.html);
+        return countBrowserImport(records, await db.listBookmarks(ctx.user.id), total);
       }),
     importNetscape: protectedProcedure
       .input(z.object({ html: z.string().min(1).max(2_000_000) }))
