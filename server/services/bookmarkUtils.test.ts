@@ -6,19 +6,31 @@ import {
   suggestAutomaticTags,
 } from "./bookmarkUtils";
 import { exportNetscapeBookmarks } from "./bookmarkExport";
+import { duplicateUrl } from "../../shared/duplicates";
 
 describe("bookmarkUtils", () => {
-  it("normalizes supported bookmark URLs and drops fragments", () => {
+  it("normalizes supported bookmark URLs without dropping fragments", () => {
     expect(normalizeBookmarkUrl(" HTTPS://Example.COM:443/Guide#section ")).toEqual({
       url: "HTTPS://Example.COM:443/Guide#section",
-      normalizedUrl: "https://example.com/Guide",
-      normalizedUrlHash: "585542f11c127b7f378ac14f77484d7f350e4634cf90080a229e2c4cc1329ae8",
+      normalizedUrl: "https://example.com/Guide#section",
+      normalizedUrlHash: expect.any(String),
       host: "example.com",
     });
     expect(() => normalizeBookmarkUrl("ftp://example.com/file")).toThrow("Only HTTP and HTTPS");
     expect(() => normalizeBookmarkUrl("https://user:password@example.com/file")).toThrow(
       "embedded credentials"
     );
+  });
+
+  it("accepts bare domains and preserves distinct deep links, query values and path case", () => {
+    expect(normalizeBookmarkUrl("example.com/Guide#section").url).toBe("https://example.com/Guide#section");
+    const key = (url: string) => normalizeBookmarkUrl(url).normalizedUrlHash;
+    expect(key("https://EXAMPLE.com:443/a?id=7&utm_source=x#part")).toBe(key("https://example.com/a?id=7#part"));
+    expect(duplicateUrl("https://example.com/a?gclid=x")).toBe("https://example.com/a");
+    for (const different of ["http://example.com/a?id=7#part", "https://www.example.com/a?id=7#part", "https://example.com/A?id=7#part", "https://example.com/a/?id=7#part", "https://example.com/a?id=8#part", "https://example.com/a?id=7#other"])
+      expect(key(different)).not.toBe(key("https://example.com/a?id=7#part"));
+    for (const invalid of ["example", "https:example.com", "https:///example.com", "https://user@example.com", "https://example.com/a b", "https://example.com/%zz"])
+      expect(() => normalizeBookmarkUrl(invalid)).toThrow();
   });
 
   it("detects Arabic and Hebrew content direction without changing Latin content", () => {

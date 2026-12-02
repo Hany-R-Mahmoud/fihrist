@@ -47,7 +47,7 @@ import type { MessageKey } from "@/i18n/dictionary";
 import { trpc } from "@/lib/trpc";
 import { cloudMode } from "@/lib/neonAuth";
 import { isGuestMode, leaveGuestMode } from "@/lib/guestLibrary";
-import { bookmarkUrlProblem } from "@/lib/urlInput";
+import { bookmarkUrlProblem, bookmarkUrlValue } from "@/lib/urlInput";
 import type {
   AiTagSuggestionRecord,
   BookmarkRecord,
@@ -130,6 +130,7 @@ export default function Home() {
   const [activeView, setActiveView] = useState<FihristView>("all");
   const [overviewOpen, setOverviewOpen] = useState(true);
   const [search, setSearch] = useState("");
+  const [revealedId, setRevealedId] = useState<number | undefined>();
   const [readingFilter, setReadingFilter] = useState<
     "unread" | "reading" | "read" | "archived" | undefined
   >();
@@ -186,6 +187,7 @@ export default function Home() {
 
   const bookmarkFilters = useMemo(
     () => ({
+      bookmarkId: revealedId,
       healthStatus: healthStatusFilter,
       topicTagId: topicFilter,
       collectionId: selectedCollectionId ?? undefined,
@@ -196,6 +198,7 @@ export default function Home() {
       addedTo: dateTo ? new Date(dateTo + "T23:59:59.999") : undefined,
     }),
     [
+      revealedId,
       selectedCollectionId,
       readingFilter,
       pinnedFilter,
@@ -434,13 +437,42 @@ export default function Home() {
     });
   }, [latestDigest, t]);
 
+  const revealBookmark = useCallback((id: number) => {
+    setActiveView("all");
+    setOverviewOpen(false);
+    setSelectedCollectionId(null);
+    setHealthStatusFilter(undefined);
+    setTopicFilter(undefined);
+    setReadingFilter(undefined);
+    setPinnedFilter(false);
+    setDomainFilter("");
+    setDateFrom("");
+    setDateTo("");
+    setSearch("");
+    setRevealedId(id);
+  }, []);
+  useEffect(() => {
+    const reveal = (event: Event) => {
+      const id = (event as CustomEvent<number>).detail;
+      if (Number.isSafeInteger(id) && id > 0) revealBookmark(id);
+    };
+    window.addEventListener("fihrist:reveal-bookmark", reveal);
+    const url = new URL(window.location.href);
+    const id = Number(url.searchParams.get("reveal"));
+    if (Number.isSafeInteger(id) && id > 0) {
+      revealBookmark(id);
+      url.searchParams.delete("reveal");
+      window.history.replaceState(window.history.state, "", url);
+    }
+    return () => window.removeEventListener("fihrist:reveal-bookmark", reveal);
+  }, [revealBookmark]);
   const addBookmark = trpc.bookmarks.add.useMutation({
-    onSuccess: () => {
+    onSuccess: result => {
       setUrlDraft("");
       setAddCollectionId("none");
       setAddOpen(false);
-      toast.success(t("toast.bookmarkSaved"), {
-        description: t("toast.bookmarkSavedBody"),
+      toast.success(t(result.duplicate ? "toast.alreadySaved" : guest ? "toast.savedOnDevice" : "toast.bookmarkSaved"), {
+        action: { label: t("toast.findSaved"), onClick: () => revealBookmark(result.id) },
       });
       void refreshWorkspace();
     },
@@ -714,12 +746,12 @@ export default function Home() {
   });
   const onSubmitUrl = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!urlDraft.trim()) return;
+    if (!urlDraft.trim() || addBookmark.isPending) return;
     const problem = bookmarkUrlProblem(urlDraft);
     setUrlError(problem);
     if (problem) return;
     addBookmark.mutate({
-      url: urlDraft.trim(),
+      url: bookmarkUrlValue(urlDraft)!,
       collectionId: addCollectionId === "none" ? null : Number(addCollectionId),
     });
   };
@@ -1033,7 +1065,8 @@ export default function Home() {
           onOpenFilter={openHealthFilter}
           onSelectDigest={setSelectedDigestId}
         />
-        {!overviewOpen && <HabitsCard />}
+        {!overviewOpen && !revealedId && <HabitsCard />}
+        {revealedId ? <Button variant="outline" onClick={() => setRevealedId(undefined)}>{t("toast.showAllLinks")}</Button> : null}
         <LibraryCleanup />
         <fieldset className="my-4 flex flex-wrap items-center gap-2 rounded-lg border p-3">
           <legend>
@@ -1145,6 +1178,7 @@ export default function Home() {
           <Button
             variant="ghost"
             onClick={() => {
+              setRevealedId(undefined);
               setHealthStatusFilter(undefined);
               setTopicFilter(undefined);
               setReadingFilter(undefined);
@@ -1348,7 +1382,7 @@ export default function Home() {
                 : bookmarksQuery.fetchNextPage())
             }
             search={search}
-            onSearch={setSearch}
+            onSearch={value => { setRevealedId(undefined); setSearch(value); }}
             selectedCollectionId={selectedCollectionId}
             onClearCollection={() => setSelectedCollectionId(null)}
             onAddBookmark={() => setAddOpen(true)}
@@ -1571,6 +1605,7 @@ export default function Home() {
           }
           activeView={activeView}
           onViewChange={view => {
+            setRevealedId(undefined);
             setActiveView(view);
             if (view === "all") {
               setOverviewOpen(true);
@@ -1761,7 +1796,7 @@ export default function Home() {
                   {t("dialog.saveLink")}
                 </DialogTitle>
                 <DialogDescription className="fihrist-muted leading-6">
-                  {t("dialog.saveLinkBody")}
+                  {t(guest ? "dialog.guestSaveBody" : "dialog.saveLinkBody")}
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={onSubmitUrl} className="mt-3 space-y-4">
@@ -2428,7 +2463,7 @@ export function BookmarkCard({
           className="fihrist-muted mt-2 line-clamp-2 text-sm leading-5"
           dir={bookmark.contentDirection}
         >
-          {bookmark.ingestionStatus === "processing" ||
+          {isGuestMode() ? t("card.detailsNotFetched") : bookmark.ingestionStatus === "processing" ||
           bookmark.ingestionStatus === "pending"
             ? t("card.collapsing")
             : bookmark.scrapeError

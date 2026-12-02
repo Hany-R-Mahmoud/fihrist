@@ -66,7 +66,8 @@ describe("guest link health", () => {
 describe("bookmarkUrlProblem", () => {
   it("returns a localizable message key for bad links and null for good ones", () => {
     expect(bookmarkUrlProblem("   ")).toBeNull();
-    expect(bookmarkUrlProblem("example.com")).toBe("dialog.urlInvalid");
+    expect(bookmarkUrlProblem("example.com")).toBeNull();
+    expect(bookmarkUrlProblem("not a link")).toBe("dialog.urlInvalid");
     expect(bookmarkUrlProblem("ftp://example.com")).toBe(
       "dialog.urlUnsupported"
     );

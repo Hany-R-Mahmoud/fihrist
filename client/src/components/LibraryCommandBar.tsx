@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useLocale } from "@/i18n/LocaleContext";
 import { trpc } from "@/lib/trpc";
+import { bookmarkUrlValue } from "@/lib/urlInput";
+import { isGuestMode } from "@/lib/guestLibrary";
 import {
   Dialog,
   DialogContent,
@@ -18,6 +20,7 @@ export function LibraryCommandBar() {
   const [query, setQuery] = useState("");
   const [term, setTerm] = useState("");
   const [message, setMessage] = useState("");
+  const [savedId, setSavedId] = useState<number | null>(null);
   const utils = trpc.useUtils();
   useEffect(() => {
     const timer = window.setTimeout(() => setTerm(query.trim()), 250);
@@ -46,8 +49,12 @@ export function LibraryCommandBar() {
     }
   );
   const save = trpc.bookmarks.add.useMutation({
-    onSuccess: async () => {
-      setMessage(ar ? "اتحفظ في مكتبتك" : "Saved to your library");
+    onSuccess: async result => {
+      setSavedId(result.id);
+      setMessage(result.duplicate
+        ? ar ? "الرابط ده موجود في مكتبتك" : "This link is already in your library"
+        : isGuestMode() ? ar ? "اتحفظ على الجهاز ده" : "Saved on this device"
+        : ar ? "اتحفظ في مكتبتك" : "Saved to your library");
       await Promise.all([
         utils.bookmarks.list.invalidate(),
         utils.bookmarks.search.invalidate(),
@@ -68,13 +75,7 @@ export function LibraryCommandBar() {
             : "Could not save. Try again or check your library."
       ),
   });
-  let url: string | null = null;
-  try {
-    const parsed = new URL(query.trim());
-    if (["http:", "https:"].includes(parsed.protocol)) url = parsed.href;
-  } catch {
-    /* Search text is not a URL. */
-  }
+  const url = bookmarkUrlValue(query);
   return (
     <>
       <button
@@ -89,6 +90,7 @@ export function LibraryCommandBar() {
         onOpenChange={value => {
           setOpen(value);
           setMessage("");
+          setSavedId(null);
         }}
       >
         <DialogContent>
@@ -106,6 +108,7 @@ export function LibraryCommandBar() {
               onValueChange={value => {
                 setQuery(value);
                 setMessage("");
+                setSavedId(null);
               }}
               placeholder={ar ? "عنوان، كلمة، أو رابط" : "Title, word, or URL"}
             />
@@ -121,7 +124,7 @@ export function LibraryCommandBar() {
                 <CommandItem
                   disabled={save.isPending}
                   onSelect={() => {
-                    if (url) save.mutate({ url });
+                    if (url && !save.isPending) save.mutate({ url });
                   }}
                 >
                   {ar ? "احفظ الرابط ده" : "Save this link"}
@@ -160,6 +163,16 @@ export function LibraryCommandBar() {
           <p role="status" aria-live="polite">
             {message}
           </p>
+          {savedId !== null && (
+            <button type="button" className="text-sm underline" onClick={() => {
+              setOpen(false);
+              if (window.location.pathname === "/library") {
+                window.dispatchEvent(new CustomEvent("fihrist:reveal-bookmark", { detail: savedId }));
+              } else {
+                window.location.assign("/library?reveal=" + savedId);
+              }
+            }}>{ar ? "اعرض الرابط المحفوظ" : "Find saved bookmark"}</button>
+          )}
         </DialogContent>
       </Dialog>
     </>

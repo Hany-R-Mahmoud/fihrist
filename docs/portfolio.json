@@ -12,7 +12,13 @@
   "status": "showcase",
   "portfolio": true,
   "category": "Web",
-  "tech_stack": ["Vite", "React", "TypeScript", "Tailwind", "Vitest"],
+  "tech_stack": [
+    "Vite",
+    "React",
+    "TypeScript",
+    "Tailwind",
+    "Vitest"
+  ],
   "features": [
     {
       "en": "Unpublished usability implementation: four library sections, reading/star/pin workflow, command capture, counted bulk actions, AND filters, cloud extension bridge, nested import/undo, deterministic duplicate merge, tag governance/blocklist, saved searches, habits and timeline/clusters. Local typecheck/build and 166 tests pass (one OAuth integration test skipped); cloud migrations, real extension account flow and stranger acceptance remain Unknown / verify. See docs/usability-overhaul-report.md.",
@@ -61,6 +67,10 @@
     {
       "en": "Health evidence, recovery, topic shelves, per-link controls and history exist in this checkout. Current cloud scheduling code explicitly disables automatic checks; manual requests remain the supported path. Production throughput and cloud acceptance remain Unknown / verify (source: server/routers.ts, docs/health-policy.md).",
       "ar": "تنفيذ تحت المراجعة لمحرك صحة الروابط ٢: أدلة الفحص والاسترجاع والأرفف والتحكم في الروابط. الجدولة الإنتاجية متوقفة حتى اجتياز الاختبارات."
+    },
+    {
+      "en": "Repair branch: shared conservative capture/import comparison, preservation of original URLs, best-effort metadata after save, guest save and reveal feedback. Build and browser acceptance: Unknown / verify.",
+      "ar": "فرع إصلاح الحفظ: مقارنة موحدة للروابط دون تغيير الأصل، وجلب بيانات الصفحة بعد الحفظ، وتوضيح حفظ الضيف وعرض الرابط. البناء واختبار المتصفح بحاجة للتحقق."
     }
   ],
   "progress": {

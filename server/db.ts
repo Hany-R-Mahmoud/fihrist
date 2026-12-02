@@ -14,6 +14,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
+import { duplicateKeyForSavedUrl } from "../shared/bookmarkUrl.js";
 import type { LibraryFilters } from "../shared/libraryFilters.js";
 import { blockedTagNames } from "./libraryRecords.js";
 import {
@@ -70,6 +71,7 @@ export type BookmarkInsert = Pick<
   | "normalizedUrl"
   | "normalizedUrlHash"
   | "host"
+  | "title"
 >;
 
 export type BookmarkMetadataUpdate = Pick<
@@ -234,25 +236,50 @@ export async function getBookmarkByNormalizedUrl(
   return hydrateBookmarks(userId, rows).then(result => result[0]);
 }
 
+/** Compare legacy records by their original URLs without rewriting them. */
+export async function findDefiniteDuplicate(userId: number, url: string, host: string) {
+  const db = await requireDb();
+  const key = duplicateKeyForSavedUrl(url);
+  const rows = await db.select().from(bookmarks)
+    .where(and(eq(bookmarks.userId, userId), eq(bookmarks.host, host)))
+    .orderBy(asc(bookmarks.id));
+  const existing = rows.find(row => duplicateKeyForSavedUrl(row.url) === key);
+  return existing ? getBookmark(userId, existing.id) : undefined;
+}
+
+/** Persist first; an optional scrape job must never roll back a saved link. */
 export async function createBookmarkWithJob(
   input: BookmarkInsert,
   type: "scrape" | "health_check" | "wayback_lookup" | "shelf_refresh"
 ) {
-  const db = await requireDb();
-  const bookmarkId = db.transaction(tx => {
-    const result = tx.insert(bookmarks).values(input).run();
-    const id = Number(result.lastInsertRowid);
-    tx.insert(bookmarkJobs)
-      .values({
-        userId: input.userId,
-        bookmarkId: id,
-        type,
-        status: "pending",
-      })
-      .run();
-    return id;
-  });
-  return getBookmark(input.userId, bookmarkId);
+  const bookmark = await createBookmark(input);
+  if (!bookmark) throw new Error("Saved bookmark could not be read");
+  try {
+    await createBookmarkJob(input.userId, bookmark.id, type);
+  } catch (error) {
+    console.error("[Fihrist] Bookmark saved; job could not be queued", error);
+    try {
+      if (type === "scrape") await updateBookmarkMetadata(input.userId, bookmark.id, {
+        ingestionStatus: "failed", scrapeError: "Page details not fetched",
+      });
+    } catch { /* A later read can recover the already saved record. */ }
+    return { ...bookmark, ...(type === "scrape" ? { ingestionStatus: "failed" as const, scrapeError: "Page details not fetched" } : {}) };
+  }
+  return bookmark;
+}
+
+/** Unique per-owner versioned hash also covers concurrent requests. */
+export async function saveBookmarkOnce(input: BookmarkInsert) {
+  const existing = await findDefiniteDuplicate(input.userId, input.url, input.host);
+  if (existing) return { ...existing, duplicate: true };
+  try {
+    const saved = await createBookmarkWithJob(input, "scrape");
+    return { ...saved, duplicate: false };
+  } catch (error) {
+    const winner = await findDefiniteDuplicate(input.userId, input.url, input.host);
+    if (winner) return { ...winner, duplicate: true };
+    throw error;
+  }
 }
 
 async function hydrateBookmarks(
@@ -412,6 +439,7 @@ function decodeBookmarkCursor(cursor: string | undefined) {
 function bookmarkFilterClauses(
   userId: number,
   filters: LibraryFilters & {
+    bookmarkId?: number;
     collectionId?: number;
     topicTagId?: number;
     healthStatus?:
@@ -423,6 +451,8 @@ function bookmarkFilterClauses(
   }
 ) {
   const clauses = [eq(bookmarks.userId, userId)];
+  if (filters.bookmarkId !== undefined)
+    clauses.push(eq(bookmarks.id, filters.bookmarkId));
   if (filters.domain !== undefined)
     clauses.push(eq(bookmarks.host, filters.domain.toLowerCase()));
   if (filters.addedFrom !== undefined)
@@ -448,6 +478,7 @@ function bookmarkFilterClauses(
 export async function listBookmarkPage(
   userId: number,
   filters: LibraryFilters & {
+    bookmarkId?: number;
     collectionId?: number;
     topicTagId?: number;
     healthStatus?:

@@ -7,6 +7,7 @@ import { observable } from "@trpc/server/observable";
 import type { TRPCLink } from "@trpc/client";
 import type { AppRouter } from "../../../server/routers";
 import { candidateGroups } from "@shared/duplicates";
+import { parseBookmarkUrl, duplicateKeyForSavedUrl } from "@shared/bookmarkUrl";
 import { deriveTopicShelves } from "@shared/topicGrouping";
 import { habitsFacts } from "@shared/habits";
 
@@ -196,26 +197,8 @@ function requiredCollection(state: State, id: unknown) {
   return collection;
 }
 function normalizeUrl(raw: string) {
-  if (!raw || raw.length > 2048)
-    throw new Error("Please enter a URL under 2048 characters.");
-  let u: URL;
-  try {
-    u = new URL(raw.trim());
-  } catch {
-    throw new Error("Please enter a complete http:// or https:// URL.");
-  }
-  if (!["http:", "https:"].includes(u.protocol) || u.username || u.password) {
-    throw new Error(
-      "Only public HTTP or HTTPS URLs without embedded credentials are supported."
-    );
-  }
-  u.hash = "";
-  return {
-    url: raw.trim(),
-    normalizedUrl: u.toString(),
-    normalizedUrlHash: u.toString(),
-    host: u.hostname.toLowerCase(),
-  };
+  const { duplicateKey, ...parsed } = parseBookmarkUrl(raw);
+  return { ...parsed, normalizedUrlHash: duplicateKey };
 }
 function buildBookmark(
   raw: string,
@@ -269,6 +252,7 @@ function hydrate(state: State, bookmark: GuestBookmark) {
 }
 function filtered(state: State, input: Input, search?: string) {
   let items = [...state.bookmarks];
+  if (input.bookmarkId != null) items = items.filter(b => b.id === num(input.bookmarkId));
   if (typeof input.domain === "string") {
     const domain = input.domain.toLowerCase();
     items = items.filter(b => b.host === domain);
@@ -701,15 +685,15 @@ export async function guestOperation(
   if (path === "bookmarks.add")
     return writeState(s => {
       const u = normalizeUrl(String(input.url ?? ""));
-      if (s.bookmarks.some(b => b.normalizedUrl === u.normalizedUrl))
-        throw new Error("That URL is already in your guest library.");
+      const existing = s.bookmarks.find(b => duplicateKeyForSavedUrl(b.url) === u.normalizedUrlHash);
+      if (existing) return { ...hydrate(s, existing), duplicate: true };
       const id =
         input.collectionId == null
           ? null
           : requiredCollection(s, input.collectionId).id;
       const b = buildBookmark(u.url, ++s.lastId, id);
       s.bookmarks.push(b);
-      return hydrate(s, b);
+      return { ...hydrate(s, b), duplicate: false };
     });
   if (path === "bookmarks.updateNotes")
     return writeState(s => {
@@ -797,7 +781,7 @@ export async function guestOperation(
         collectionIds: number[] = [];
       for (const item of parsed) {
         const u = normalizeUrl(item.url);
-        if (s.bookmarks.some(b => b.normalizedUrl === u.normalizedUrl)) {
+        if (s.bookmarks.some(b => duplicateKeyForSavedUrl(b.url) === u.normalizedUrlHash)) {
           skippedCount++;
           continue;
         }
