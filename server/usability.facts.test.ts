@@ -26,9 +26,12 @@ it("distinguishes exact, tracked, near-title, content and unrelated links", () =
     make(6, "https://example.com/unrelated", "entirely unrelated material"),
     make(7, "https://other.com/d", "one two three four five"),
   ];
-  expect(duplicateUrl(rows[0].url)).toBe(duplicateUrl(rows[2].url));
+  expect(duplicateUrl(rows[1].url)).toBe(duplicateUrl(rows[2].url));
+  expect(duplicateUrl(rows[0].url)).not.toBe(duplicateUrl(rows[1].url));
+  expect(duplicateUrl("https://example.com/a/")).not.toBe(duplicateUrl(rows[1].url));
+  expect(duplicateUrl("https://example.com/a#part")).not.toBe(duplicateUrl(rows[1].url));
   expect(candidateGroups(rows).map(g => g.items.map(b => b.id))).toEqual([
-    [1, 2, 3],
+    [2, 3],
     [4, 5],
   ]);
   const sample =

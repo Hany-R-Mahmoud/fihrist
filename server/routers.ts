@@ -893,6 +893,7 @@ export const appRouter = router({
             moveClass: bookmark.moveClass,
             originalUrl: bookmark.originalUrl,
           },
+          jobStatus: await db.latestBookmarkHealthJob(ctx.user.id, input.bookmarkId),
           entries: withTransitions(entries),
           summary,
         };
