@@ -2,6 +2,7 @@ import { TOPIC_RULES } from "../../shared/topicRules.js";
 export { TOPIC_RULES } from "../../shared/topicRules.js";
 import * as cheerio from "cheerio";
 import { createHash } from "node:crypto";
+import { parseBookmarkUrl } from "../../shared/bookmarkUrl.js";
 
 export type NormalizedBookmarkUrl = {
   url: string;
@@ -23,48 +24,17 @@ type NetscapeNode = {
   type?: string;
 };
 
-const MAX_URL_LENGTH = 2048;
 const MAX_IMPORT_HTML_BYTES = 2_000_000;
 const MAX_IMPORTED_BOOKMARKS = 1_000;
 const MAX_COLLECTION_DEPTH = 20;
 
 export function normalizeBookmarkUrl(rawValue: string): NormalizedBookmarkUrl {
-  const candidate = rawValue.trim();
-  if (!candidate || candidate.length > MAX_URL_LENGTH) {
-    throw new Error("Enter a valid URL no longer than 2048 characters");
-  }
-
-  let parsed: URL;
-  try {
-    parsed = new URL(candidate);
-  } catch {
-    throw new Error("Enter a complete HTTP or HTTPS URL");
-  }
-
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error("Only HTTP and HTTPS URLs can be saved");
-  }
-  if (parsed.username || parsed.password) {
-    throw new Error("URLs with embedded credentials are not allowed");
-  }
-  if (!parsed.hostname) throw new Error("URL must include a host name");
-
-  parsed.protocol = parsed.protocol.toLowerCase();
-  parsed.hostname = parsed.hostname.toLowerCase();
-  if (
-    (parsed.protocol === "https:" && parsed.port === "443") ||
-    (parsed.protocol === "http:" && parsed.port === "80")
-  ) {
-    parsed.port = "";
-  }
-  parsed.hash = "";
-  const normalizedUrl = parsed.toString();
-
+  const { duplicateKey, ...parsed } = parseBookmarkUrl(rawValue);
   return {
-    url: candidate,
-    normalizedUrl,
-    normalizedUrlHash: createHash("sha256").update(normalizedUrl).digest("hex"),
-    host: parsed.hostname,
+    ...parsed,
+    // Namespace new keys so old fragment-stripping hashes cannot collide with
+    // new, legitimately distinct deep links. Existing rows are compared by URL.
+    normalizedUrlHash: createHash("sha256").update("fihrist:v2:" + duplicateKey).digest("hex"),
   };
 }
 
@@ -168,7 +138,7 @@ function walkNetscapeNodes(
         try {
           const normalized = normalizeBookmarkUrl(anchor.attribs.href);
           parsedBookmarks.push({
-            url: normalized.normalizedUrl,
+            url: normalized.url,
             title: getNodeText(anchor) || null,
             collectionPath,
           });

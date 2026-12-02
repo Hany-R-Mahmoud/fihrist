@@ -32,7 +32,6 @@ import {
   withTransitions,
 } from "./services/healthHistory.js";
 import { type DigestFacts } from "./services/rotDigest.js";
-import { assertPublicUrlTarget } from "./services/linkSafety.js";
 import { generateBookmarkAnalysis } from "./services/bookmarkAnalysis.js";
 import { aiTaggingConfigured, suggestAiTags } from "./services/aiTagging.js";
 import { publishFihristEvent } from "./services/liveEvents.js";
@@ -272,6 +271,7 @@ export const appRouter = router({
       .input(
         z
           .object({
+            bookmarkId: z.number().int().positive().optional(),
             collectionId: z.number().int().positive().optional(),
             domain: z.string().trim().min(1).max(253).optional(),
             addedFrom: z.date().optional(),
@@ -314,6 +314,7 @@ export const appRouter = router({
       .input(
         z.object({
           query: z.string().trim().max(300),
+          bookmarkId: z.number().int().positive().optional(),
           collectionId: z.number().int().positive().optional(),
           topicTagId: z.number().int().positive().optional(),
           healthStatus: z
@@ -355,7 +356,7 @@ export const appRouter = router({
       .mutation(async ({ ctx, input }) => {
         let normalized;
         try {
-          normalized = await assertPublicUrlTarget(input.url);
+          normalized = normalizeBookmarkUrl(input.url);
         } catch (error) {
           throw new TRPCError({
             code: "BAD_REQUEST",
@@ -372,30 +373,11 @@ export const appRouter = router({
             message: "Collection not found",
           });
         }
-        const existing = await db.getBookmarkByNormalizedUrl(
-          ctx.user.id,
-          normalized.normalizedUrlHash
-        );
-        if (existing) {
-          throw new TRPCError({
-            code: "CONFLICT",
-            message: "That URL is already saved",
-          });
-        }
-        const bookmark = await db.createBookmarkWithJob(
-          {
-            userId: ctx.user.id,
-            collectionId: input.collectionId ?? null,
-            ...normalized,
-          },
-          "scrape"
-        );
-        if (!bookmark)
-          throw new TRPCError({
-            code: "INTERNAL_SERVER_ERROR",
-            message: "Bookmark was not saved",
-          });
-        return bookmark;
+        return db.saveBookmarkOnce({
+          userId: ctx.user.id,
+          collectionId: input.collectionId ?? null,
+          ...normalized,
+        });
       }),
     importNetscape: protectedProcedure
       .input(z.object({ html: z.string().min(1).max(2_000_000) }))
@@ -441,15 +423,12 @@ export const appRouter = router({
           for (const item of parsed) {
             let normalized;
             try {
-              normalized = await assertPublicUrlTarget(item.url);
+              normalized = normalizeBookmarkUrl(item.url);
             } catch {
               continue;
             }
             if (
-              await db.getBookmarkByNormalizedUrl(
-                ctx.user.id,
-                normalized.normalizedUrlHash
-              )
+              await db.findDefiniteDuplicate(ctx.user.id, normalized.url, normalized.host)
             ) {
               continue;
             }
@@ -484,22 +463,14 @@ export const appRouter = router({
               collectionId = collection.id;
             }
 
-            const bookmark = await db.createBookmarkWithJob(
-              {
-                userId: ctx.user.id,
-                collectionId,
-                ...normalized,
-              },
-              "scrape"
-            );
-            if (bookmark) {
+            const bookmark = await db.saveBookmarkOnce({
+              userId: ctx.user.id,
+              collectionId,
+              ...normalized,
+              title: item.title?.slice(0, 512),
+            });
+            if (!bookmark.duplicate) {
               imported.push(bookmark.id);
-              if (item.title) {
-                await db.updateBookmarkMetadata(ctx.user.id, bookmark.id, {
-                  title: item.title.slice(0, 512),
-                  ingestionStatus: "pending",
-                });
-              }
               if (collectionId === null) uncategorizedCount += 1;
               else importedCollectionIds.add(collectionId);
             }

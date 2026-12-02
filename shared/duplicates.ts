@@ -1,16 +1,5 @@
-export function duplicateUrl(raw: string) {
-  const url = new URL(raw);
-  for (const key of Array.from(url.searchParams.keys()))
-    if (
-      /^utm_/i.test(key) ||
-      ["fbclid", "gclid", "mc_cid", "mc_eid"].includes(key.toLowerCase())
-    )
-      url.searchParams.delete(key);
-  url.hash = "";
-  url.pathname = url.pathname.replace(/\/+$/, "") || "/";
-  url.searchParams.sort();
-  return url.toString();
-}
+import { duplicateKeyForSavedUrl } from "./bookmarkUrl.js";
+export const duplicateUrl = duplicateKeyForSavedUrl;
 function similarity(a: string | null, b: string | null, min = 1) {
   const words = (text: string | null) =>
     new Set((text ?? "").toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);

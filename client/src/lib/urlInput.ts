@@ -1,25 +1,17 @@
 import type { MessageKey } from "@/i18n/dictionary";
+import { BookmarkUrlError, parseBookmarkUrl } from "@shared/bookmarkUrl";
 
-/**
- * Checks a pasted link before it is sent anywhere, so the user always gets the
- * message in the interface language. The server and the guest store still
- * validate; this only decides which localized message to show first.
- */
 export function bookmarkUrlProblem(raw: string): MessageKey | null {
-  const value = raw.trim();
-  if (!value) return null;
-  if (value.length > 2048) return "dialog.urlTooLong";
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch {
+  if (!raw.trim()) return null;
+  try { parseBookmarkUrl(raw); return null; }
+  catch (error) {
+    if (error instanceof BookmarkUrlError) {
+      if (error.reason === "tooLong") return "dialog.urlTooLong";
+      if (error.reason === "unsupported") return "dialog.urlUnsupported";
+    }
     return "dialog.urlInvalid";
   }
-  if (
-    !["http:", "https:"].includes(parsed.protocol) ||
-    parsed.username ||
-    parsed.password
-  )
-    return "dialog.urlUnsupported";
-  return null;
+}
+export function bookmarkUrlValue(raw: string): string | null {
+  try { return parseBookmarkUrl(raw).url; } catch { return null; }
 }
