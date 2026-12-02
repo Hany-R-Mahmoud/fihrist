@@ -1,4 +1,4 @@
-import { backupKey, makeLibraryBackup, parseLibraryBackup, planLibraryMerge } from "@shared/libraryBackup";
+import { backupDestinationChanged, backupKey, guestBackupDestination, makeLibraryBackup, parseLibraryBackup, planLibraryMerge } from "@shared/libraryBackup";
 import { browserBookmarkLimits, countBrowserImport, exportNetscapeBookmarks } from "@shared/browserBookmarks";
 /**
  * Fihrist guest library. This adapter runs entirely in the browser.
@@ -751,7 +751,11 @@ export async function guestOperation(
   if (path === "backup.preview" || path === "backup.restore") {
     const backup = parseLibraryBackup(String(input.raw ?? ""));
     const plan = (s: State) => planLibraryMerge(backup, s.bookmarks, (s.savedSearches ?? []).map(r => r.name), s.tags);
-    if (path === "backup.preview") return plan(await readState()).counts;
+    if (path === "backup.preview") return {
+      ...plan(await readState()).counts,
+      destination: guestBackupDestination,
+    };
+    if (input.destination !== guestBackupDestination) throw new Error(backupDestinationChanged);
     return writeState(s => {
       const merge = plan(s);
       const ids = new Map<string, number | null>([[backupKey([]), null]]);

@@ -1,4 +1,4 @@
-import { backupLimits } from "@shared/libraryBackup";
+import { backupDestinationChanged, backupLimits } from "@shared/libraryBackup";
 import { browserBookmarkLimits } from "@shared/browserBookmarks";
 import { askText, confirmAction } from "@/components/LibraryDialogs";
 import DashboardLayout, {
@@ -188,7 +188,7 @@ export default function Home() {
   } | null>(null);
   const [filePreview, setFilePreview] = useState<{
     kind:"html" | "json"; raw:string; added:number; duplicates:number; invalid?:number;
-    searches?:number; unresolved?:number; skippedSearches?:number;
+    searches?:number; unresolved?:number; skippedSearches?:number; destination?:string;
   } | null>(null);
   const [readingFile, setReadingFile] = useState(false);
   const backupFileInputRef = useRef<HTMLInputElement>(null);
@@ -505,7 +505,14 @@ export default function Home() {
       void utils.savedSearches.list.invalidate();
       toast.success(locale === "ar" ? `اترجع ${result.added} رابط و${result.searches} بحث محفوظ` : `Restored ${result.added} links and ${result.searches} saved searches`);
     },
-    onError: () => toast.error(locale === "ar" ? "الاسترجاع ما تمش. جرّب تاني." : "Restore could not be completed. Try again."),
+    onError: error => {
+      if (error.message === backupDestinationChanged) {
+        setFilePreview(null);
+        toast.error(t("backup.modeChanged"));
+        return;
+      }
+      toast.error(locale === "ar" ? "الاسترجاع ما تمش. جرّب تاني." : "Restore could not be completed. Try again.");
+    },
   });
   const importBookmarks = trpc.bookmarks.importNetscape.useMutation({
     onSuccess: result => {
@@ -2012,7 +2019,9 @@ export default function Home() {
                   <Button disabled={importBusy || (filePreview.kind==="html" && filePreview.added===0)} onClick={()=>{
                     if (cloudMode && guest !== isGuestMode()) { toast.error(t("backup.modeChanged")); setFilePreview(null); return; }
                     if (filePreview.kind === "html") importBookmarks.mutate({html:filePreview.raw});
-                    else restoreBackup.mutate({raw:filePreview.raw});
+                    else if (filePreview.destination) restoreBackup.mutate({
+                      raw:filePreview.raw, destination:filePreview.destination,
+                    });
                   }}>{t("backup.confirm")}</Button>
                 </section>
               ) : null}

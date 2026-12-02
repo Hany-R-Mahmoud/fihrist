@@ -21,6 +21,10 @@
   ],
   "features": [
     {
+      "ar": "نسخة JSON منفصلة عن HTML، ومعاينة مرتبطة بالمكتبة المقصودة واستعادة للمجلدات وعمليات البحث. اختبار الحساب الحقيقي على الإنتاج: غير متحقق.",
+      "en": "JSON backup separate from browser HTML, with destination-bound preview and nested folder/search restoration. Real production account acceptance: Unknown / verify."
+    },
+    {
       "en": "Unpublished usability implementation: four library sections, reading/star/pin workflow, command capture, counted bulk actions, AND filters, cloud extension bridge, nested import/undo, deterministic duplicate merge, tag governance/blocklist, saved searches, habits and timeline/clusters. Local typecheck/build and 166 tests pass (one OAuth integration test skipped); cloud migrations, real extension account flow and stranger acceptance remain Unknown / verify. See docs/usability-overhaul-report.md.",
       "ar": "تنفيذ محلي غير منشور: أربعة أقسام للمكتبة، القراءة والنجوم والتثبيت، الحفظ السريع، الإجراءات الجماعية والفلاتر، ربط الإضافة بالسحابة، استيراد الشجرة والتراجع، التكرارات والوسوم والبحث المحفوظ والعادات والعروض الجديدة. نجح فحص الأنواع والبناء و١٦٦ اختبارًا؛ اختبار تكامل دخول واحد متجاوز. ترحيل السحابة واختبار الإضافة بحساب واختبار الغريب بحاجة للتحقق."
     },

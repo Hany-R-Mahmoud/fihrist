@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { parseBookmarkUrl } from "./bookmarkUrl.js";
+import { duplicateKeyForSavedUrl, parseBookmarkUrl } from "./bookmarkUrl.js";
+
+export const guestBackupDestination = "guest";
+export const backupDestinationChanged = "BACKUP_DESTINATION_CHANGED";
 
 export const backupLimits = { bytes: 2_000_000, bookmarks: 1000, folders: 1000, searches: 1000 } as const;
 const name = z.string().trim().min(1).max(160);
@@ -39,14 +42,38 @@ export function parseLibraryBackup(raw: string) {
   if (new TextEncoder().encode(raw).length > backupLimits.bytes) throw new Error("Fihrist backup exceeds 2 MB.");
   const backup = backupSchema.parse(JSON.parse(raw));
   if (backup.bookmarks.reduce((n,b) => n+b.tags.length, 0) > 2_000) throw new Error("Fihrist backup exceeds 2,000 bookmark-tag assignments.");
-  const folders = new Set(backup.folders.map(backupKey));
+  const folders = new Map(backup.folders.map(folder => [backupKey(folder), folder] as const));
   const exists = (p: string[]) => !p.length || folders.has(backupKey(p));
   for (const folder of backup.folders) {
     if (!exists(folder.slice(0,-1))) throw new Error("Missing parent folder in Fihrist backup.");
   }
   if (folders.size !== backup.folders.length || backup.bookmarks.some(b => !exists(b.folder)) || backup.searches.some(s => !exists(s.folder)))
     throw new Error("Invalid or ambiguous folder references in Fihrist backup.");
-  return backup;
+  // Use the declaration's spelling for every prefix. Database lower()
+  // and JavaScript case folding are not equivalent for all Unicode names.
+  const canonical = (p: string[]) =>
+    p.map((_, index) => folders.get(backupKey(p.slice(0, index + 1)))!.at(-1)!);
+  return {
+    ...backup,
+    folders: backup.folders.map(canonical),
+    bookmarks: backup.bookmarks.map(bookmark => ({ ...bookmark, folder: canonical(bookmark.folder) })),
+    searches: backup.searches.map(search => ({ ...search, folder: canonical(search.folder) })),
+  };
+}
+
+// Older versions stored the original spelling even if the browser had to
+// percent-encode it. Keep valid URLs verbatim and only repair an old URL
+// when the browser resolves it to a valid HTTP(S) address.
+function portableSavedUrl(raw: string) {
+  try {
+    if (/^https?:\/\//i.test(raw)) {
+      parseBookmarkUrl(raw);
+      return raw;
+    }
+  } catch { /* try the browser's serialized equivalent */ }
+  const url = new URL(raw).href;
+  parseBookmarkUrl(url);
+  return url;
 }
 
 type BackupFolder = { id: number; name: string; parentId?: number | null };
@@ -78,7 +105,7 @@ export function makeLibraryBackup(
   const result: LibraryBackup = {
     format: "fihrist-library", version: 1, folders: folders.map(f => pathTo(f.id)),
     bookmarks: bookmarks.map(b => ({
-      url: b.url, title: b.title, notes: b.notes,
+      url: portableSavedUrl(b.url), title: b.title, notes: b.notes,
       tags: b.tags.filter(t => t.source !== "topic").map(t => t.name),
       folder: pathTo(b.collectionId), createdAt: new Date(b.createdAt).toISOString(),
       readingStatus: b.readingStatus ?? "unread", starred: b.starred ?? false, pinned: b.pinned ?? false,
@@ -112,7 +139,10 @@ export function planLibraryMerge(
   searchNames: readonly string[],
   topics: readonly {id:number;name:string}[],
 ) {
-  const keys = new Set(existing.map(b => parseBookmarkUrl(b.url).duplicateKey));
+  const keys = new Set(existing.map(b => {
+    try { return parseBookmarkUrl(portableSavedUrl(b.url)).duplicateKey; }
+    catch { return duplicateKeyForSavedUrl(b.url); }
+  }));
   const bookmarks = backup.bookmarks.filter(b => {
     const key = parseBookmarkUrl(b.url).duplicateKey;
     if (keys.has(key)) return false;

@@ -87,6 +87,11 @@ export async function processLibraryBackup(userId: number, raw: string, apply: b
       select ${randomUUID()},${String(userId)},'search',${s.name},${value}
       where not exists (select 1 from ${recordsTable} where owner=${String(userId)} and kind='search' and lower(name)=lower(${s.name}))`);
   }
+  // Concurrent cloud restores for one account must not both insert the same
+  // saved search before either transaction can see the other's rows.
+  if (cloud && statements.length) {
+    statements.unshift(sql`select pg_advisory_xact_lock(hashtextextended(${"fihrist:backup:" + String(userId)}, 0))`);
+  }
   await libraryBatch(statements);
   return plan.counts;
 }

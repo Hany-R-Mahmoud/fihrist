@@ -1,5 +1,5 @@
 import { countBrowserImport } from "../shared/browserBookmarks.js";
-import { backupLimits } from "../shared/libraryBackup.js";
+import { backupDestinationChanged, backupLimits } from "../shared/libraryBackup.js";
 import { exportLibraryBackup, processLibraryBackup } from "./services/libraryBackup.js";
 import { TRPCError } from "@trpc/server";
 import { libraryLife, generateHabitsDigest } from "./services/libraryLife.js";
@@ -138,9 +138,18 @@ export const appRouter = router({
   backup: router({
     export: protectedProcedure.query(({ctx}) => exportLibraryBackup(ctx.user.id)),
     preview: protectedProcedure.input(z.object({raw:z.string().max(backupLimits.bytes)}))
-      .mutation(({ctx,input}) => processLibraryBackup(ctx.user.id,input.raw,false)),
-    restore: protectedProcedure.input(z.object({raw:z.string().max(backupLimits.bytes)}))
-      .mutation(({ctx,input}) => processLibraryBackup(ctx.user.id,input.raw,true)),
+      .mutation(async ({ctx,input}) => ({
+        ...await processLibraryBackup(ctx.user.id,input.raw,false),
+        destination: String(ctx.user.id),
+      })),
+    restore: protectedProcedure.input(z.object({
+      raw:z.string().max(backupLimits.bytes),
+      destination:z.string().min(1).max(64),
+    })).mutation(({ctx,input}) => {
+      if (input.destination !== String(ctx.user.id))
+        throw new TRPCError({code:"CONFLICT", message:backupDestinationChanged});
+      return processLibraryBackup(ctx.user.id,input.raw,true);
+    }),
   }),
   savedSearches: router({
     list: protectedProcedure.query(({ ctx }) =>
