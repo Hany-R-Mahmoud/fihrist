@@ -52,7 +52,13 @@ it("previews then restores only new records, remaps saved search folders, and re
     });
     await db.addManualTag(source,original!.id,"book");
     await db.createCollection(destination,"ID collision fixture");
-    const raw=await exportLibraryBackup(source);
+    const deleted=await createNestedCollection(source,"Soon deleted",null);
+    await saveLibraryRecord(source,"search","Former folder only",{collectionId:deleted!.id,query:"never broaden"});
+    await db.deleteCollection(source,deleted!.id);
+    const {raw,skippedFolderSearches}=await exportLibraryBackup(source);
+    expect(skippedFolderSearches).toBe(1);
+    expect(JSON.parse(raw).searches.map((s: { name: string }) => s.name)).not.toContain("Former folder only");
+    expect((await listLibraryRecords(source,"search")).some(s => s.name === "Former folder only")).toBe(true);
     expect(raw.includes("example note")).toBe(true);
     expect(raw.includes("Old local receipt")).toBe(false);
     expect(await processLibraryBackup(destination,raw,false)).toMatchObject({added:1,searches:1,unresolved:1});

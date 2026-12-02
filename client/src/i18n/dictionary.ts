@@ -399,6 +399,7 @@ export const messages = {
   "backup.limit": {ar:"الحد الأقصى للنسخة ٢ ميجا.",en:"The backup limit is 2 MB."},
   "backup.choose": {ar:"اختار نسخة فهرستي",en:"Choose Fihrist backup"},
   "backup.download": {ar:"نزّل نسخة فهرستي",en:"Download Fihrist backup"},
+  "backup.skippedFolderSearches": {ar:"الملف اتنزّل، بس ما ضمّش عمليات البحث المرتبطة بمجلدات اتحذفت ({count}).",en:"Backup downloaded. Saved searches linked to deleted folders were skipped ({count})."},
   "backup.exportError": {ar:"مقدرناش ننزّل النسخة. راجع حدود النسخة.",en:"Could not export the backup. Check backup limits."},
   "backup.modeChanged": {ar:"وضع المكتبة اتغيّر. افتح المكان المقصود وابدأ من جديد.",en:"Library mode changed. Open the intended library and start again."},
   "backup.invalid": {ar:"مقدرناش نقرأ الملف. اتأكد من نوع الملف وحدوده.",en:"Could not read this file. Check its type and size limits."},

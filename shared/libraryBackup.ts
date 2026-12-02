@@ -62,7 +62,7 @@ export function makeLibraryBackup(
   bookmarks: readonly BackupRow[],
   searches: readonly SearchSource[],
   topics: readonly { id: number; name: string }[]
-): LibraryBackup {
+) {
   const ids = new Map(folders.map(f => [f.id, f]));
   const pathTo = (id: number | null | undefined) => {
     const names: string[] = [];
@@ -74,6 +74,7 @@ export function makeLibraryBackup(
     }
     return names;
   };
+  let skippedFolderSearches = 0;
   const result: LibraryBackup = {
     format: "fihrist-library", version: 1, folders: folders.map(f => pathTo(f.id)),
     bookmarks: bookmarks.map(b => ({
@@ -83,17 +84,26 @@ export function makeLibraryBackup(
       readingStatus: b.readingStatus ?? "unread", starred: b.starred ?? false, pinned: b.pinned ?? false,
       checksDisabled: b.checksDisabled ?? false, healthNote: b.healthNote ?? null,
     })),
-    searches: searches.map(s => {
+    searches: searches.flatMap(s => {
       const {collectionId, topicTagId, ...filters} = s.payload;
+      const folderId = Number(collectionId ?? 0);
+      // An old saved filter may refer to a deleted collection. Do not
+      // rewrite it as unfiltered or let it block the rest of the archive.
+      if (folderId !== 0 && !ids.has(folderId)) {
+        skippedFolderSearches++;
+        return [];
+      }
       // Keep only supported non-reference fields, never serialize unknown settings.
       if (filters.healthStatus === "") delete filters.healthStatus;
       if (filters.readingStatus === "") delete filters.readingStatus;
       const safe = fields.pick({query:true,healthStatus:true,domain:true,dateFrom:true,dateTo:true,pinned:true,readingStatus:true}).strip().parse(filters);
       const topic = topicTagId ? topics.find(t => t.id === Number(topicTagId))?.name ?? "(unresolved topic)" : null;
-      return {name:s.name, filters:safe, folder: pathTo(collectionId ? Number(collectionId) : null), topic};
+      return [{name:s.name, filters:safe, folder: pathTo(folderId || null), topic}];
     }),
   };
-  return parseLibraryBackup(JSON.stringify(result));
+  const raw = JSON.stringify(result);
+  parseLibraryBackup(raw);
+  return {raw, skippedFolderSearches};
 }
 
 export function planLibraryMerge(

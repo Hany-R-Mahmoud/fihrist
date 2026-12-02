@@ -809,11 +809,16 @@ export default function Home() {
     if (cloudMode && guest !== isGuestMode()) { toast.error(t("backup.modeChanged")); return; }
     const result = await downloadBackup.refetch();
     if (!result.data || result.isError) {toast.error(t("backup.exportError")); return;}
-    const url = URL.createObjectURL(new Blob([result.data],{type:"application/json"}));
+    if (cloudMode && guest !== isGuestMode()) { toast.error(t("backup.modeChanged")); return; }
+    const {raw, skippedFolderSearches} = result.data;
+    const url = URL.createObjectURL(new Blob([raw],{type:"application/json"}));
     const link = document.createElement("a");
     link.href=url; link.download="fihrist-library-v1.json";
     document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (skippedFolderSearches > 0) {
+      toast.warning(t("backup.skippedFolderSearches", {count: skippedFolderSearches}));
+    }
   };
   const importBusy = readingFile || importBookmarks.isPending || restoreBackup.isPending;
 

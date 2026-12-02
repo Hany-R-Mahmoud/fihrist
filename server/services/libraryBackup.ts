@@ -11,9 +11,7 @@ export async function exportLibraryBackup(userId: number) {
     db.listCollections(userId), db.listBookmarks(userId, {}, 1001),
     listLibraryRecords(userId, "search"), tagList(userId),
   ]);
-  const raw = JSON.stringify(makeLibraryBackup(folders, items, searches, topics.map(t=>({id:Number(t.id),name:String(t.name)}))));
-  parseLibraryBackup(raw);
-  return raw;
+  return makeLibraryBackup(folders, items, searches, topics.map(t=>({id:Number(t.id),name:String(t.name)})));
 }
 
 export async function processLibraryBackup(userId: number, raw: string, apply: boolean) {

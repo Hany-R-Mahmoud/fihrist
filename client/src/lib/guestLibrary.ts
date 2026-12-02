@@ -746,7 +746,7 @@ export async function guestOperation(
     });
   if (path === "backup.export") {
     const s = await readState();
-    return JSON.stringify(makeLibraryBackup(s.collections, s.bookmarks, s.savedSearches ?? [], s.tags));
+    return makeLibraryBackup(s.collections, s.bookmarks, s.savedSearches ?? [], s.tags);
   }
   if (path === "backup.preview" || path === "backup.restore") {
     const backup = parseLibraryBackup(String(input.raw ?? ""));
