@@ -49,7 +49,7 @@ describe("on-demand job safeguards", () => {
 
   it("does not start another batch while the account batch lease is held", async () => {
     mocks.acquireDomainSlot.mockResolvedValueOnce(false);
-    expect(await drainCloudJobs(4, 7)).toMatchObject({ processed: 0 });
+    expect(await drainCloudJobs(4, 7)).toMatchObject({ processed: 0, deferred: true });
     expect(mocks.listAvailableJobs).not.toHaveBeenCalled();
   });
 });

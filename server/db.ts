@@ -1470,6 +1470,15 @@ export type HealthRunProgress = {
 };
 
 /** Active (non-terminal) health_check job counts for one user. */
+export async function latestBookmarkHealthJob(userId: number, bookmarkId: number) {
+  const database = await requireDb();
+  const [row] = await database.select({ status: bookmarkJobs.status })
+    .from(bookmarkJobs)
+    .where(and(eq(bookmarkJobs.userId, userId), eq(bookmarkJobs.bookmarkId, bookmarkId), eq(bookmarkJobs.type, "health_check")))
+    .orderBy(desc(bookmarkJobs.id)).limit(1);
+  return row?.status ?? null;
+}
+
 export async function getHealthJobCounts(userId: number, since?: Date) {
   const db = await requireDb();
   const filters = [

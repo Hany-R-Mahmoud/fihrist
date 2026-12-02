@@ -35,7 +35,7 @@ export default {
         return { headers: { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } };
       },
     });
-    // Best-effort job processing after a bookmark mutation; Vercel Cron recovers missed jobs.
+    // Best-effort job processing after a bookmark mutation; Waiting work requires another user action.
     const isJobCreatingMutation = request.method === "POST" &&
       /(bookmarks\.add|bookmarks\.importNetscape|health\.queueNow|health\.checkOne|health\.lookupArchive|topics\.refresh|bookmarks\.retryFailed)/.test(new URL(request.url).pathname);
     if (user && response.ok && isJobCreatingMutation) {
@@ -43,7 +43,8 @@ export default {
         const path = new URL(request.url).pathname;
         const type = /health\.(queueNow|checkOne)/.test(path) ? "health_check"
           : /health\.lookupArchive/.test(path) ? "wayback_lookup"
-          : /topics\.refresh/.test(path) ? "shelf_refresh" : "scrape";
+          : /topics\.refresh/.test(path) ? "shelf_refresh"
+          : /bookmarks\.retryFailed/.test(path) ? undefined : "scrape";
         waitUntil(drainCloudJobs(2, user.id, type).catch(error => {
           console.error("[Fihrist] Deferred job processing failed", error);
         }));

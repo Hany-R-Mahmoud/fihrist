@@ -170,6 +170,7 @@ export default function Home() {
   );
   const [healthDeleteIds, setHealthDeleteIds] = useState<number[]>([]);
   const [selectedBookmarkIds, setSelectedBookmarkIds] = useState<number[]>([]);
+  const [timelineLabel, setTimelineLabel] = useState("");
   const [timelineBookmarkId, setTimelineBookmarkId] = useState<number | null>(
     null
   );
@@ -259,7 +260,7 @@ export default function Home() {
   const digestListQuery = trpc.digest.list.useQuery();
   const timelineQuery = trpc.health.timeline.useQuery(
     { bookmarkId: timelineBookmarkId ?? 0 },
-    { enabled: timelineBookmarkId !== null }
+    { enabled: !guest && timelineBookmarkId !== null, retry: false }
   );
   useEffect(() => {
     if (timelineQuery.data?.bookmark) {
@@ -335,6 +336,7 @@ export default function Home() {
       utils.duplicates.list.invalidate(),
       utils.health.dashboard.invalidate(),
       utils.health.timeline.invalidate(),
+      utils.health.runProgress.invalidate(),
       utils.topics.shelves.invalidate(),
       utils.bookmarks.queueStatus.invalidate(),
       utils.bookmarks.aiTagSuggestions.invalidate(),
@@ -357,7 +359,10 @@ export default function Home() {
   ]);
 
   const processQueue = trpc.bookmarks.processQueue.useMutation({
-    onSuccess: () => void refreshWorkspace(),
+    onSuccess: result => {
+      if (result.deferred) toast.info(t("queue.batchDeferred"));
+      void refreshWorkspace();
+    },
     onError: error =>
       toast.error(t("queue.processError"), { description: error.message }),
   });
@@ -652,7 +657,7 @@ export default function Home() {
       void refreshWorkspace();
       toast.success(t("toast.healthRefreshStarted"), {
         description: result.pendingCount
-          ? t("toast.healthRefreshQueued", { count: result.queuedCount })
+          ? t("toast.healthRefreshQueued", { count: result.pendingCount })
           : t("toast.healthRefreshUpToDate"),
       });
     },
@@ -663,6 +668,7 @@ export default function Home() {
   });
   const checkOne = trpc.health.checkOne.useMutation({
     onSuccess: () => {
+      toast.info(t("timeline.checkQueued"));
       void refreshWorkspace();
     },
     onError: error =>
@@ -825,8 +831,11 @@ export default function Home() {
     );
   };
 
-  const openTimeline = (bookmarkId: number) =>
+  const openTimeline = (bookmarkId: number) => {
+    const item = [...(healthData?.bookmarks ?? []), ...bookmarks].find(item => item.id === bookmarkId);
+    setTimelineLabel(item?.title || item?.host || "");
     setTimelineBookmarkId(bookmarkId);
+  };
 
   const openHealthFilter = (filter: "broken" | "needs_review") => {
     setActiveView("health");
@@ -1656,13 +1665,13 @@ export default function Home() {
                 <DialogTitle className="fihrist-heading line-clamp-2 text-xl tracking-[-0.03em]">
                   {timelineBookmark?.title ??
                     timelineBookmark?.host ??
-                    t("common.untitled")}
+                    (timelineLabel || t("common.untitled"))}
                 </DialogTitle>
                 <DialogDescription className="fihrist-muted leading-6">
-                  {t("timeline.description")}
+                  {t(guest ? "timeline.guestUnavailable" : "timeline.description")}
                 </DialogDescription>
               </DialogHeader>
-              {timelineBookmark ? (
+              {!guest && timelineBookmark ? (
                 <div className="fihrist-panel space-y-3 rounded-xl border p-4">
                   <label className="flex items-center gap-2 text-sm">
                     <input
@@ -1765,7 +1774,17 @@ export default function Home() {
                   ) : null}
                 </div>
               ) : null}
-              <HealthTimeline
+              {!guest && timelineQuery.isError ? (
+                <div role="alert">
+                  <p>{t("timeline.loadError")}</p>
+                  <Button variant="outline" onClick={() => void timelineQuery.refetch()}>{t("common.retry")}</Button>
+                </div>
+              ) : !guest ? (
+                <>
+                {timelineQuery.data?.jobStatus === "pending" ? <p role="status">{t("timeline.checkQueued")}</p> : null}
+                {timelineQuery.data?.jobStatus === "processing" ? <p role="status">{t("timeline.checkRunning")}</p> : null}
+                {timelineQuery.data?.jobStatus === "failed" ? <p role="status">{t("timeline.checkJobFailed")}</p> : null}
+                <HealthTimeline
                 key={timelineBookmarkId ?? "none"}
                 entries={(timelineQuery.data?.entries ?? []) as TimelineEntry[]}
                 summary={
@@ -1773,7 +1792,7 @@ export default function Home() {
                     null) as TimelineSummary | null
                 }
                 loading={timelineQuery.isLoading}
-                checking={checkOne.isPending}
+                checking={checkOne.isPending || timelineQuery.data?.jobStatus === "pending" || timelineQuery.data?.jobStatus === "processing"}
                 onCheckNow={
                   guest
                     ? undefined
@@ -1782,7 +1801,9 @@ export default function Home() {
                           checkOne.mutate({ id: timelineBookmarkId });
                       }
                 }
-              />
+                />
+                </>
+              ) : null}
             </DialogContent>
           </Dialog>
 

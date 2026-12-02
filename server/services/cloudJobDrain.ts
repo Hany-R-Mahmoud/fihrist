@@ -15,7 +15,7 @@ export async function drainCloudJobs(limit = 2, userId?: number, type?: "scrape"
   const batchKey = userId === undefined ? null : `fihrist:user-batch:${userId}`;
   const batchToken = randomUUID();
   if (batchKey && !(await db.acquireDomainSlot(batchKey, batchToken))) {
-    return { processed: 0, completed: 0, failed: 0 };
+    return { processed: 0, completed: 0, failed: 0, deferred: true };
   }
   try {
   const jobs = await db.listAvailableJobs(
@@ -23,7 +23,7 @@ export async function drainCloudJobs(limit = 2, userId?: number, type?: "scrape"
     Math.max(1, Math.min(4, limit)),
     userId
   );
-  if (!jobs.length) return { processed: 0, completed: 0, failed: 0 };
+  if (!jobs.length) return { processed: 0, completed: 0, failed: 0, deferred: false };
   const results = await Promise.allSettled(
     jobs.map(job => processBookmarkJob(job))
   );
@@ -37,7 +37,9 @@ export async function drainCloudJobs(limit = 2, userId?: number, type?: "scrape"
   );
   let completed = 0,
     failed = 0;
+  let deferred = false;
   for (const r of results) {
+    if (r.status === "fulfilled" && r.value.status === "skipped") deferred = true;
     if (r.status === "fulfilled" && r.value.status === "completed") completed++;
     if (
       r.status === "rejected" ||
@@ -45,7 +47,7 @@ export async function drainCloudJobs(limit = 2, userId?: number, type?: "scrape"
     )
       failed++;
   }
-  return { processed: results.length, completed, failed };
+  return { processed: results.length, completed, failed, deferred };
   } finally {
     if (batchKey) await db.releaseDomainSlot(batchKey, batchToken);
   }
