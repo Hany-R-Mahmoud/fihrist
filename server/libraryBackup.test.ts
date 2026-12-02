@@ -1,0 +1,81 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import { exportNetscapeBookmarks } from "../shared/browserBookmarks";
+import { parseNetscapeBookmarks } from "./services/bookmarkUtils";
+
+afterEach(() => vi.unstubAllEnvs());
+
+it("browser HTML preserves root links and same-named folders under different parents", () => {
+  const folders = [
+    {id:1,name:"Work"}, {id:2,name:"Personal"},
+    {id:3,name:"Reading",parentId:1}, {id:4,name:"Reading",parentId:2},
+  ];
+  const items = [3,4,null].map((collectionId,i)=>({
+    url:"https://example.org/"+i,title:null,createdAt:new Date(),collectionId,
+  }));
+  const parsed = parseNetscapeBookmarks(exportNetscapeBookmarks(items,folders));
+  const paths = Object.fromEntries(parsed.map(b=>[b.url,b.collectionPath]));
+  expect(paths).toEqual({
+    "https://example.org/0":["Work","Reading"],
+    "https://example.org/1":["Personal","Reading"],
+    "https://example.org/2":[],
+  });
+});
+
+it("previews then restores only new records, remaps saved search folders, and rejects corrupt data", async () => {
+  const dir=mkdtempSync(join(tmpdir(),"fihrist-backup-"));
+  vi.stubEnv("FIHRIST_DATA_DIR",dir);
+  vi.stubEnv("FIHRIST_MODE","local");
+  const db=await import("./db");
+  try {
+    const { processLibraryBackup, exportLibraryBackup }=await import("./services/libraryBackup");
+    const { listLibraryRecords, saveLibraryRecord }=await import("./libraryRecords");
+    const { createNestedCollection }=await import("./libraryOrganization");
+    await db.upsertUser({openId:"source"});
+    const source=(await db.getUserByOpenId("source"))!.id;
+    await db.upsertUser({openId:"destination"});
+    const destination=(await db.getUserByOpenId("destination"))!.id;
+    const parent=await createNestedCollection(source,"Work",null);
+    const child=await createNestedCollection(source,"Reading",parent!.id);
+    const other=await createNestedCollection(source,"Personal",null);
+    await createNestedCollection(source,"Reading",other!.id);
+    await saveLibraryRecord(source,"search","Work Reading",{collectionId:child!.id,query:"",readingStatus:"",healthStatus:""});
+    await saveLibraryRecord(source,"search","Topic not present in destination",{topicTagId:123456});
+    await saveLibraryRecord(source,"import","Old local receipt",{bookmarkIds:[1],collectionIds:[1]});
+    const { normalizeBookmarkUrl }=await import("./services/bookmarkUtils");
+    const original=await db.createBookmark({userId:source, collectionId:child!.id,
+      ...normalizeBookmarkUrl("https://example.org/reading"), title:"Editing", notes:"ملاحظة تجريبية",
+      readingStatus:"reading", pinned:true, starred:true, checksDisabled:true, healthNote:"example note",
+      createdAt:new Date("2026-11-21T11:12:30Z"),
+    });
+    await db.addManualTag(source,original!.id,"book");
+    await db.createCollection(destination,"ID collision fixture");
+    const raw=await exportLibraryBackup(source);
+    expect(raw.includes("example note")).toBe(true);
+    expect(raw.includes("Old local receipt")).toBe(false);
+    expect(await processLibraryBackup(destination,raw,false)).toMatchObject({added:1,searches:1,unresolved:1});
+    expect(await db.listBookmarks(destination)).toHaveLength(0);
+    expect(await processLibraryBackup(destination,raw,true)).toMatchObject({added:1,searches:1});
+    const restored=(await db.listBookmarks(destination))[0]!;
+    expect(restored).toMatchObject({notes:"ملاحظة تجريبية",readingStatus:"reading",
+      pinned:true,starred:true,checksDisabled:true,healthNote:"example note",healthStatus:"unchecked"});
+    expect(restored.createdAt.toISOString()).toBe("2026-11-21T11:12:30.000Z");
+    expect(restored.tags.map(t=>t.name)).toEqual(["book"]);
+    const records=await listLibraryRecords(destination,"search");
+    expect(records[0]?.payload.collectionId).toBe(restored.collectionId);
+    expect(records[0]?.payload.collectionId).not.toBe(child!.id);
+    expect(await db.listBookmarks(destination,{collectionId:Number(records[0]?.payload.collectionId)})).toHaveLength(1);
+    await db.updateBookmarkNotes(destination,restored.id,"newer local note");
+    expect(await processLibraryBackup(destination,raw,true)).toMatchObject({added:0,duplicates:1,searches:0});
+    expect((await db.listBookmarks(destination))[0]?.notes).toBe("newer local note");
+    const corrupt=JSON.stringify({...JSON.parse(raw),version:55});
+    await expect(processLibraryBackup(destination,corrupt,true)).rejects.toThrow();
+    expect(await db.listBookmarks(destination)).toHaveLength(1);
+    expect(await db.listBookmarks(source)).toMatchObject([{id:original!.id,notes:"ملاحظة تجريبية"}]);
+  } finally {
+    (await db.getDb()).$client.close();
+    rmSync(dir,{recursive:true,force:true});
+  }
+},25000);
