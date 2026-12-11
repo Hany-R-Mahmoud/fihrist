@@ -21,7 +21,7 @@
       "destination": "/index.html"
     },
     {
-      "source": "/404",
+      "source": "/guest",
       "destination": "/index.html"
     }
   ],

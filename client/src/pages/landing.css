@@ -1196,3 +1196,39 @@
     transform: none !important;
   }
 }
+
+.fihrist-landing-entry-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fihrist-landing-language {
+  min-height: 44px;
+  padding-inline: 10px;
+  color: var(--kiosk-ink);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fihrist-landing-language:focus-visible {
+  outline: 2px solid var(--kiosk-brick);
+  outline-offset: 2px;
+}
+
+.fihrist-landing-legal {
+  margin-top: 8px;
+  color: var(--kiosk-faded);
+  font-size: 13px;
+}
+
+@media (max-width: 639px) {
+  .fihrist-landing-masthead-row { gap: 8px; }
+  .fihrist-landing-language { padding-inline: 6px; }
+}
+
+@media (max-width: 360px) {
+  .fihrist-landing-brand-name { font-size: 16px; }
+  .fihrist-landing-entry-links { gap: 4px; }
+}

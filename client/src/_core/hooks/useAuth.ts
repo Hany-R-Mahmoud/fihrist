@@ -3,8 +3,8 @@ import { cloudMode, useCloudSession } from "@/lib/neonAuth";
 import { isGuestMode } from "@/lib/guestLibrary";
 
 export function useAuth() {
-  const session = useCloudSession();
-  const guest = cloudMode && isGuestMode();
+  const guest = isGuestMode();
+  const session = useCloudSession(!guest);
   const canQuery = !cloudMode || guest || (!session.isPending && Boolean(session.data?.user));
   const meQuery = trpc.auth.me.useQuery(undefined, {
     enabled: canQuery,

@@ -32,12 +32,12 @@ export async function getNeonJwt() {
 
 type BrowserSession = Awaited<ReturnType<typeof neonAuth.getSession>>["data"];
 
-export function useCloudSession() {
+export function useCloudSession(enabled = true) {
   const [state, setState] = useState<{ data: BrowserSession; isPending: boolean; error: Error | null }>({
     data: null, isPending: cloudMode, error: null,
   });
   useEffect(() => {
-    if (!cloudMode) return;
+    if (!cloudMode || !enabled) return;
     let active = true;
     let revision = 0;
     async function recover() {
@@ -59,7 +59,7 @@ export function useCloudSession() {
       window.removeEventListener("focus", recover);
       window.removeEventListener("pageshow", recover);
     };
-  }, []);
+  }, [enabled]);
   return state;
 }
 

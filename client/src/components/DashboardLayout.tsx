@@ -133,7 +133,7 @@ export default function DashboardLayout({
   const [mobileOpen, setMobileOpen] = useState(false);
   // TOKEN_POLICY_BATCHED_EXECUTION: guest migration notice follows the selected language.
   const locale = useLocale().locale;
-  const guest = cloudMode && isGuestMode();
+  const guest = isGuestMode();
   const goToSignIn = () => {
     leaveGuestMode();
     window.location.assign("/sign-in");

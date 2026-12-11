@@ -153,7 +153,7 @@ export default function Home() {
   const [urlDraft, setUrlDraft] = useState("");
   const [urlError, setUrlError] = useState<MessageKey | null>(null);
   // Guest data stays in the browser, so the server-side link checker cannot reach it.
-  const guest = cloudMode && isGuestMode();
+  const guest = isGuestMode();
   const [addCollectionId, setAddCollectionId] = useState<string>("none");
   const [collectionDraft, setCollectionDraft] = useState("");
   const [editingCollection, setEditingCollection] = useState<number | null>(

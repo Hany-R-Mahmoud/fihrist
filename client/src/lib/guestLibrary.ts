@@ -18,13 +18,16 @@ const DB_NAME = "fihrist-private-guest-v1";
 const STORE = "workspace";
 const STATE_KEY = "library";
 
-export const isGuestMode = () =>
-  typeof window !== "undefined" &&
-  window.localStorage.getItem(GUEST_KEY) === "1";
-export function enterGuestMode() {
-  window.localStorage.setItem(GUEST_KEY, "1");
-  window.location.assign("/library");
-}
+export const GUEST_PATH = "/guest";
+
+export const isGuestMode = () => {
+  if (typeof window === "undefined") return false;
+  const path = window.location.pathname.replace(/\/$/, "");
+  // New guest visits are explicit and never switch the library in other tabs.
+  // Honor the existing flag for old bookmarks/installations of /library.
+  return path === GUEST_PATH ||
+    (path === "/library" && window.localStorage.getItem(GUEST_KEY) === "1");
+};
 export function leaveGuestMode() {
   window.localStorage.removeItem(GUEST_KEY);
 }
