@@ -75,6 +75,10 @@
     {
       "en": "Repair branch: shared conservative capture/import comparison, preservation of original URLs, best-effort metadata after save, guest save and reveal feedback. Build and browser acceptance: Unknown / verify.",
       "ar": "فرع إصلاح الحفظ: مقارنة موحدة للروابط دون تغيير الأصل، وجلب بيانات الصفحة بعد الحفظ، وتوضيح حفظ الضيف وعرض الرابط. البناء واختبار المتصفح بحاجة للتحقق."
+    },
+    {
+      "en": "Bilingual sign-in and legal pages use Fihrist’s persisted language setting. Direct /guest uses browser IndexedDB, without switching other tabs into guest mode. The versioned PWA shell launches /library and excludes API/auth data from its cache (docs/qa/2026-12-11-review-followup.md).",
+      "ar": "دخول وصفحات خصوصية وشروط بالعربي والإنجليزي. رابط /guest بيفتح مكتبة المتصفح من غير ما يغيّر وضع التبويبات التانية. تشغيل التطبيق المثبّت بيفتح المكتبة، والكاش اللي بيتجدّد مع كل إصدار مافهوش بيانات الدخول أو الحساب."
     }
   ],
   "progress": {
@@ -114,6 +118,6 @@
   },
   "source": {
     "workspace": "workspace/fihrist",
-    "last_reviewed": "2026-10-31"
+    "last_reviewed": "2026-12-11"
   }
 }

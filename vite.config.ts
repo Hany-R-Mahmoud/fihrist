@@ -2,6 +2,7 @@ import { jsxLocPlugin } from "@builder.io/vite-plugin-jsx-loc";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { defineConfig, type Plugin, type ViteDevServer } from "vite";
 import { vitePluginManusRuntime } from "vite-plugin-manus-runtime";
@@ -155,29 +156,46 @@ function vitePluginFihristPwa(): Plugin {
     name: "fihrist-pwa",
     apply: "build",
     generateBundle(_options, bundle) {
-      const staticAssets = Object.keys(bundle)
-        .filter(file => /^(assets\/.*\.(?:js|css|woff2?|png|svg|webp)|manifest\.webmanifest|icons\/.*\.svg)$/.test(file))
+      const buildAssets = Object.keys(bundle)
+        .filter(file => file.startsWith("assets/"))
+        .sort()
         .map(file => `/${file}`);
-      const shell = [
-        "/",
-        "/index.html",
+      const publicShell = [
         "/manifest.webmanifest",
-        "/icons/fihrist-180.svg",
+        "/offline.html",
+        "/legal.css",
+        "/icons/fihrist-180.png",
+        "/icons/fihrist-192.png",
+        "/icons/fihrist-512.png",
+        "/icons/fihrist-maskable-512.png",
         "/icons/fihrist-192.svg",
-        "/icons/fihrist-512.svg",
-        "/icons/fihrist-maskable.svg",
-        ...staticAssets,
       ];
-      const source = `const CACHE = "fihrist-static-v1";\nconst SHELL = ${JSON.stringify(shell)};\nconst API_PREFIXES = ["/api/", "/auth/", "/oauth/"];\n\nself.addEventListener("install", event => {\n  event.waitUntil((async () => {\n    const cache = await caches.open(CACHE);\n    await Promise.all(SHELL.map(async path => {\n      try {\n        const response = await fetch(path, { credentials: "omit", cache: "reload" });\n        if (response.ok && !response.headers.has("set-cookie")) await cache.put(path, response);\n      } catch { /* Offline install still keeps the worker available. */ }\n    }));\n    await self.skipWaiting();\n  })());\n});\n\nself.addEventListener("activate", event => {\n  event.waitUntil((async () => {\n    for (const key of await caches.keys()) if (key.startsWith("fihrist-static-") && key !== CACHE) await caches.delete(key);\n    await self.clients.claim();\n  })());\n});\n\nself.addEventListener("fetch", event => {\n  const request = event.request;\n  const url = new URL(request.url);\n  if (request.method !== "GET" || url.origin !== self.location.origin || API_PREFIXES.some(prefix => url.pathname.startsWith(prefix))) return;\n  if (request.mode === "navigate") {\n    event.respondWith(fetch(request).catch(async () => (await caches.match("/index.html")) || Response.error()));\n    return;\n  }\n  if (SHELL.includes(url.pathname)) event.respondWith(caches.match(request).then(hit => hit || fetch(request)));\n});\n`;
+      const template = fs.readFileSync(
+        path.join(PROJECT_ROOT, "scripts/fihrist-sw.template.js"),
+        "utf8"
+      );
+      const hash = createHash("sha256")
+        .update(template)
+        .update(fs.readFileSync(path.join(PROJECT_ROOT, "client/index.html")))
+        .update(JSON.stringify(buildAssets));
+      for (const asset of publicShell) {
+        hash.update(fs.readFileSync(path.join(PROJECT_ROOT, "client/public", asset)));
+      }
+      const source = template
+        .replace("__FIHRIST_CACHE__", `fihrist-static-${hash.digest("hex").slice(0, 16)}`)
+        .replace("/* __FIHRIST_SHELL__ */ []", JSON.stringify(["/index.html", ...publicShell, ...buildAssets]));
       this.emitFile({ type: "asset", fileName: "sw.js", source });
     },
   };
 }
 
-const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector(), vitePluginFihristPwa()];
-
-export default defineConfig({
-  plugins,
+export default defineConfig(({ command }) => ({
+  plugins: [
+    react(),
+    tailwindcss(),
+    ...(command === "serve" ? [jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector()] : []),
+    vitePluginFihristPwa(),
+  ],
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "client", "src"),
@@ -208,4 +226,4 @@ export default defineConfig({
       deny: ["**/.*"],
     },
   },
-});
+}));

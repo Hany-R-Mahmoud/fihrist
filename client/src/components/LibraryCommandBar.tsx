@@ -3,7 +3,7 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { useLocale } from "@/i18n/LocaleContext";
 import { trpc } from "@/lib/trpc";
 import { bookmarkUrlValue } from "@/lib/urlInput";
-import { isGuestMode } from "@/lib/guestLibrary";
+import { GUEST_PATH, isGuestMode } from "@/lib/guestLibrary";
 import {
   Dialog,
   DialogContent,
@@ -166,10 +166,11 @@ export function LibraryCommandBar() {
           {savedId !== null && (
             <button type="button" className="text-sm underline" onClick={() => {
               setOpen(false);
-              if (window.location.pathname === "/library") {
+              const path = window.location.pathname.replace(/\/$/, "");
+              if (path === "/library" || path === GUEST_PATH) {
                 window.dispatchEvent(new CustomEvent("fihrist:reveal-bookmark", { detail: savedId }));
               } else {
-                window.location.assign("/library?reveal=" + savedId);
+                window.location.assign((isGuestMode() ? GUEST_PATH : "/library") + "?reveal=" + savedId);
               }
             }}>{ar ? "اعرض الرابط المحفوظ" : "Find saved bookmark"}</button>
           )}

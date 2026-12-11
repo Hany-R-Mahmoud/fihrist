@@ -5,14 +5,8 @@ import { guestLink, isGuestMode } from "./lib/guestLibrary";
 import { createRoot } from "react-dom/client";
 import superjson from "superjson";
 import App from "./App";
-import { cloudMode, cloudAuthorizationHeaders } from "./lib/neonAuth";
+import { cloudAuthorizationHeaders } from "./lib/neonAuth";
 import "./index.css";
-
-if (import.meta.env.PROD && "serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    void navigator.serviceWorker.register("/sw.js", { scope: "/" });
-  });
-}
 
 const queryClient = new QueryClient();
 
@@ -31,7 +25,7 @@ queryClient.getMutationCache().subscribe(event => {
 const trpcClient = trpc.createClient({
   links: [
     splitLink({
-      condition: () => cloudMode && isGuestMode(),
+      condition: isGuestMode,
       true: guestLink,
       false: httpBatchLink({
       url: "/api/trpc",

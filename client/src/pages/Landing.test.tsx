@@ -36,7 +36,12 @@ describe("Landing", () => {
         .getAllByRole("link", { name: /sign in/i })
         .some(link => link.getAttribute("href") === "/sign-in")
     ).toBe(true);
-    expect(screen.getAllByRole("button", { name: /guest/i })).toHaveLength(2);
+    for (const link of screen.getAllByRole("link", { name: "Continue as Guest" })) {
+      expect(link.getAttribute("href")).toBe("/guest");
+    }
+    expect(screen.getAllByRole("link", { name: "Continue as Guest" })).toHaveLength(3);
+    expect(screen.getAllByRole("link", { name: "Privacy" })[0].getAttribute("href")).toBe("/en/privacy.html");
+    expect(screen.getByText(/sample data/)).toBeTruthy();
   });
 
   it("exposes the collection and link-health chapters", () => {

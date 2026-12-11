@@ -12,8 +12,10 @@ import React, { useEffect, useRef, useState } from "react";
 import { HealthStamp } from "@/components/HealthStamp";
 import { useLocale } from "@/i18n/LocaleContext";
 import { formatDate } from "@/i18n/format";
-import { enterGuestMode, leaveGuestMode } from "@/lib/guestLibrary";
+import { GUEST_PATH, leaveGuestMode } from "@/lib/guestLibrary";
 import { useCloudSession } from "@/lib/neonAuth";
+import { LanguageButton } from "@/components/LanguageButton";
+import { LegalLinks } from "@/components/LegalLinks";
 import "./landing.css";
 
 const shelves = [
@@ -33,6 +35,8 @@ const shelves = [
 
 export default function Landing() {
   const { t, locale } = useLocale();
+  const number = (value: number) => value.toLocaleString(locale === "ar" ? "ar-EG" : "en");
+  const percent = (value: number) => (value / 100).toLocaleString(locale === "ar" ? "ar-EG" : "en", { style: "percent" });
   const session = useCloudSession();
   const signedIn = Boolean(session.data?.user);
   const destination = signedIn ? "/library" : "/sign-in";
@@ -84,14 +88,17 @@ export default function Landing() {
             <a href="#shelves">{t("landing.nav.shelves")}</a>
             <a href="#link-health">{t("landing.nav.health")}</a>
           </nav>
-          <a
-            className="fihrist-landing-nav-cta"
-            href={destination}
-            onClick={leaveGuestMode}
-          >
-            {signedIn ? t("auth.openLibrary") : t("auth.signIn")}{" "}
-            <ArrowUpRight size={16} aria-hidden="true" />
-          </a>
+          <div className="fihrist-landing-entry-links">
+            <LanguageButton className="fihrist-landing-language" />
+            <a
+              className="fihrist-landing-nav-cta"
+              href={destination}
+              onClick={leaveGuestMode}
+            >
+              {signedIn ? t("auth.openLibrary") : t("auth.signIn")}{" "}
+              <ArrowUpRight size={16} aria-hidden="true" />
+            </a>
+          </div>
         </div>
         <p className="fihrist-landing-dateline">
           <span className="fihrist-landing-dateline-label">
@@ -131,16 +138,12 @@ export default function Landing() {
                 href={destination}
                 onClick={leaveGuestMode}
               >
-                {signedIn ? t("auth.openLibrary") : t("auth.google")}{" "}
+                {signedIn ? t("auth.openLibrary") : t("auth.signIn")}{" "}
                 <ArrowUpRight size={18} aria-hidden="true" />
               </a>
-              <button
-                type="button"
-                className="fihrist-landing-secondary"
-                onClick={enterGuestMode}
-              >
+              <a className="fihrist-landing-secondary" href={GUEST_PATH}>
                 {t("auth.guest")} <Bookmark size={17} aria-hidden="true" />
-              </button>
+              </a>
               <a className="fihrist-landing-secondary" href="#shelves">
                 {t("landing.seeHow")}{" "}
                 <ArrowDownRight size={17} aria-hidden="true" />
@@ -150,6 +153,7 @@ export default function Landing() {
               <Sparkles size={15} aria-hidden="true" />
               {signedIn ? t("auth.signedInNote") : t("auth.guestNote")}
             </p>
+            <p className="fihrist-landing-legal"><LegalLinks /></p>
           </div>
 
           <div className="fihrist-landing-stage">
@@ -199,7 +203,7 @@ export default function Landing() {
               />
               <div className="fihrist-landing-sheet-topline">
                 <span className="fihrist-landing-sheet-eyebrow">
-                  {t("landing.console.yourLibrary")}
+                  {t("landing.sampleLibrary")}
                 </span>
                 <span className="fihrist-landing-sheet-status">
                   <Check size={12} aria-hidden="true" />{" "}
@@ -211,7 +215,7 @@ export default function Landing() {
                   <span className="fihrist-landing-sheet-label">
                     {t("landing.console.allBookmarks")}
                   </span>
-                  <strong>84</strong>
+                  <strong>{number(84)}</strong>
                 </div>
                 <div
                   className="fihrist-landing-sheet-sparkline"
@@ -296,10 +300,10 @@ export default function Landing() {
             <p>{t("landing.health.body")}</p>
             <a
               className="fihrist-landing-inline-link"
-              href={destination}
-              onClick={leaveGuestMode}
+              href={signedIn ? "/library" : GUEST_PATH}
+              onClick={signedIn ? leaveGuestMode : undefined}
             >
-              {t("landing.health.browse")}{" "}
+              {signedIn ? t("auth.openLibrary") : t("auth.guest")}{" "}
               <ArrowUpRight size={17} aria-hidden="true" />
             </a>
           </div>
@@ -326,23 +330,23 @@ export default function Landing() {
               <span />
             </div>
             <div className="fihrist-landing-ledger-total">
-              <strong>90%</strong>
+              <strong>{percent(90)}</strong>
               <span>{t("landing.ledger.total")}</span>
             </div>
             <div className="fihrist-landing-ledger-row">
               <Check size={16} aria-hidden="true" />
               <span>{t("landing.ledger.healthy")}</span>
-              <b>76</b>
+              <b>{number(76)}</b>
             </div>
             <div className="fihrist-landing-ledger-row fihrist-landing-ledger-row--warn">
               <CircleAlert size={16} aria-hidden="true" />
               <span>{t("landing.ledger.redirected")}</span>
-              <b>05</b>
+              <b>{number(5)}</b>
             </div>
             <div className="fihrist-landing-ledger-row fihrist-landing-ledger-row--broken">
               <CircleAlert size={16} aria-hidden="true" />
               <span>{t("landing.ledger.broken")}</span>
-              <b>03</b>
+              <b>{number(3)}</b>
             </div>
           </div>
         </section>
@@ -358,6 +362,7 @@ export default function Landing() {
             </p>
             <h2 id="shelves-title">{t("landing.shelves.title")}</h2>
             <p>{t("landing.shelves.body")}</p>
+            <small>{t("landing.sampleData")}</small>
           </div>
           <div className="fihrist-landing-shelf-grid">
             <article className="fihrist-landing-shelf-card fihrist-landing-shelf-card--large">
@@ -427,15 +432,15 @@ export default function Landing() {
               />
               <div className="fihrist-landing-health-strip" aria-hidden="true">
                 <span>
-                  <b>84</b>
+                  <b>{number(84)}</b>
                   <small>{t("landing.card3.saved")}</small>
                 </span>
                 <span>
-                  <b>76</b>
+                  <b>{number(76)}</b>
                   <small>{t("landing.card3.healthy")}</small>
                 </span>
                 <span>
-                  <b>08</b>
+                  <b>{number(8)}</b>
                   <small>{t("landing.card3.toReview")}</small>
                 </span>
               </div>
@@ -463,13 +468,9 @@ export default function Landing() {
               {signedIn ? t("auth.openLibrary") : t("auth.signIn")}{" "}
               <ArrowUpRight size={18} aria-hidden="true" />
             </a>
-            <button
-              type="button"
-              className="fihrist-landing-secondary"
-              onClick={enterGuestMode}
-            >
+            <a className="fihrist-landing-secondary" href={GUEST_PATH}>
               {t("auth.guest")} <Bookmark size={17} aria-hidden="true" />
-            </button>
+            </a>
           </div>
         </section>
       </main>
@@ -479,6 +480,7 @@ export default function Landing() {
           <Bookmark size={16} aria-hidden="true" /> {t("app.name")}
         </span>
         <span>{t("landing.footer")}</span>
+        <LegalLinks />
       </footer>
     </div>
   );

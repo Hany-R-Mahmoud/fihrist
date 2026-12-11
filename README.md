@@ -68,7 +68,7 @@ These are the project’s illustration assets. For the palette, typography, comp
 
 ## How to use Fihrist
 
-1. **Choose your library.** Open [Fihrist](https://fihristy.vercel.app/) and choose **Continue as Guest** for a browser-only library, or sign in for the configured cloud library. For the local server, open `/library` after starting it.
+1. **Choose your library.** Open [Fihrist](https://fihristy.vercel.app/) and choose **Continue as Guest** or open [the guest library](https://fihristy.vercel.app/guest) for a browser-only library, or sign in for the configured cloud library. For the local server, open `/library` after starting it.
 2. **Add your first link.** Choose **Add bookmark**, paste a URL, and save. The bookmark is saved first; server-backed metadata retrieval is best-effort. Guest bookmarks stay on-device without page-detail fetching. Health checks require a separate request.
 3. **Make a shelf.** Create a collection, add tags, and leave a note explaining why you saved the page.
 4. **Bring your old bookmarks.** Use **Import browser file** with a bookmark HTML export. Use **Export browser file** when you want a portable copy.
